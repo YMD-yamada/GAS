@@ -214,9 +214,36 @@ export const UI_STYLES = `
     }
     .footer-links a { color: var(--muted); text-decoration: none; }
     .toast-container { z-index: 1100; }
-    .schedule-panel {
-      margin-top: 0.75rem;
-      padding-top: 0.75rem;
+    .chip-group-label {
+      margin: 0.15rem 0 0.4rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .chip-group-label + .chip-grid { margin-bottom: 0.65rem; }
+    .chip-divider {
+      margin: 0.35rem 0 0.55rem;
+      border: 0;
       border-top: 1px dashed var(--line);
+    }
+    .inline-panel {
+      margin-top: 0.75rem;
+      padding: 0.85rem 0.75rem;
+      border-radius: 0.85rem;
+      background: #f0f7ff;
+      border: 1.5px solid #bfdbfe;
+    }
+    .inline-panel-title {
+      margin: 0 0 0.55rem;
+      font-size: 0.88rem;
+      font-weight: 800;
+      color: #1e40af;
+    }
+    .inline-panel .field-label { margin-top: 0.65rem; }
+    .inline-panel .field-label:first-of-type { margin-top: 0; }
+    .section.is-schedule-mode {
+      border-color: #93c5fd;
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.08);
     }
 `.trim();

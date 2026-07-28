@@ -18,41 +18,40 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <link rel="manifest" href="/manifest.json" />
   <title>おかえり連絡</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-  <style>${UI_STYLES}
-    .inline-panel {
-      margin-top: 0.75rem;
-      padding: 0.85rem 0.75rem;
-      border-radius: 0.85rem;
-      background: #f0f7ff;
-      border: 1.5px solid #bfdbfe;
-    }
-    .inline-panel .field-label { margin-top: 0.55rem; }
-    .inline-panel .field-label:first-child { margin-top: 0; }
-  </style>
+  <style>${UI_STYLES}</style>
 </head>
 <body>
   <div class="app-shell">
     <h1 class="app-title">おかえり連絡</h1>
-    <p class="app-sub">家族に伝えるのは3つだけ<br />状態・到着・夕飯</p>
+    <p class="app-sub">家族に伝えるのは3つだけ<br />題名・到着・夕飯</p>
 
     <div class="preview-wrap">
       <p class="preview-caption">家族に届くメッセージ</p>
       <div class="preview-bubble" id="preview" aria-live="polite"></div>
     </div>
 
-    <section class="section" id="situationSection" aria-labelledby="sitLabel">
-      <p class="section-label" id="sitLabel"><span class="step-num">1</span>いまの状態</p>
-      <p class="section-hint">メッセージの1行目（題名）になります</p>
-      <div class="chip-grid five" role="group" aria-label="いまの状態">
+    <section class="section" id="titleSection" aria-labelledby="titleLabel">
+      <p class="section-label" id="titleLabel"><span class="step-num">1</span>題名（どう帰る？）</p>
+      <p class="section-hint">メッセージの1行目になります。似た選択はここにまとめています</p>
+
+      <p class="chip-group-label">いつもの帰り方</p>
+      <div class="chip-grid five" role="group" aria-label="いつもの帰り方">
         <button type="button" class="chip wide active" data-mode="none">そのまま帰る</button>
         <button type="button" class="chip" data-mode="overtime">残業しそう</button>
         <button type="button" class="chip" data-mode="late">遅れそう</button>
         <button type="button" class="chip" data-mode="drinking">飲み会</button>
         <button type="button" class="chip" data-mode="errand">寄り道</button>
-        <button type="button" class="chip wide" data-mode="schedule">予定あり（買い物など）</button>
       </div>
 
-      <div id="scheduleFields" class="inline-panel d-none">
+      <hr class="chip-divider" />
+
+      <p class="chip-group-label">用事があるとき</p>
+      <div class="chip-grid" role="group" aria-label="用事があるとき">
+        <button type="button" class="chip wide" data-mode="schedule">予定あり（買い物・病院など）</button>
+      </div>
+
+      <div id="scheduleFields" class="inline-panel d-none" aria-live="polite">
+        <p class="inline-panel-title">予定の内容</p>
         <label for="scheduleDetail" class="field-label">何の予定？</label>
         <input
           id="scheduleDetail"
@@ -62,22 +61,21 @@ export const PAGE_HTML = `<!DOCTYPE html>
           placeholder="例：買い物、病院、美容院"
           autocomplete="off"
         />
-        <p class="field-label">何時ごろ着く？</p>
-        <p class="section-hint" style="margin:0 0 0.5rem">予定のあとの到着時間です</p>
-        <div class="chip-grid" id="scheduleTimeGroup" role="group" aria-label="予定後の到着時間"></div>
-        <input type="hidden" id="scheduleTime" value="" />
+        <p class="section-hint" style="margin:0.45rem 0 0">到着時間は下の「2」で選びます</p>
       </div>
     </section>
 
     <section class="section" id="arrivalSection" aria-labelledby="arrLabel">
-      <p class="section-label" id="arrLabel"><span class="step-num" id="arrStep">2</span>家に着く時間</p>
-      <p class="section-hint">メッセージの2行目になります</p>
+      <p class="section-label" id="arrLabel"><span class="step-num">2</span><span id="arrTitle">家に着く時間</span></p>
+      <p class="section-hint" id="arrHint">メッセージの2行目になります</p>
       <div class="chip-grid" id="patternGroup" role="group" aria-label="到着時間"></div>
+      <div class="chip-grid d-none" id="scheduleTimeGroup" role="group" aria-label="予定後の到着時間"></div>
+      <input type="hidden" id="scheduleTime" value="" />
     </section>
 
     <section class="section" aria-labelledby="dinLabel">
-      <p class="section-label" id="dinLabel"><span class="step-num" id="dinStep">3</span>夕飯どうする？</p>
-      <p class="section-hint">メッセージの最後の行になります</p>
+      <p class="section-label" id="dinLabel"><span class="step-num">3</span>夕飯どうする？</p>
+      <p class="section-hint">メッセージの3行目になります</p>
       <div class="segment-wrap" role="group" aria-label="夕飯">
         <input type="radio" name="dinner" id="d-home" value="home" checked />
         <label for="d-home">家で食べる</label>
@@ -110,7 +108,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <script>
     ${CLIENT_SCRIPT}
 
-    var STORAGE_KEY = 'okaeri_prefs_v4';
+    var STORAGE_KEY = 'okaeri_prefs_v5';
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
     var DINNER_TEXT = { home: '家で食べます', eatOut: '食べて帰ります', none: 'いりません' };
     var patterns = [];
@@ -119,9 +117,9 @@ export const PAGE_HTML = `<!DOCTYPE html>
     var selectedScheduleTime = '';
     var patternGroup = document.getElementById('patternGroup');
     var scheduleTimeGroup = document.getElementById('scheduleTimeGroup');
-    var arrivalSection = document.getElementById('arrivalSection');
-    var arrStep = document.getElementById('arrStep');
-    var dinStep = document.getElementById('dinStep');
+    var titleSection = document.getElementById('titleSection');
+    var arrTitle = document.getElementById('arrTitle');
+    var arrHint = document.getElementById('arrHint');
     var btnSend = document.getElementById('btnSend');
     var preview = document.getElementById('preview');
     var scheduleFields = document.getElementById('scheduleFields');
@@ -222,21 +220,24 @@ export const PAGE_HTML = `<!DOCTYPE html>
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
       syncLayout();
-      if (hasSchedule() && !selectedScheduleTime) {
-        setScheduleTime(defaultScheduleTime());
-        if (scheduleDetail) setTimeout(function () { scheduleDetail.focus(); }, 50);
-      } else {
-        savePrefs();
-        updatePreview();
+      if (hasSchedule()) {
+        if (!selectedScheduleTime) setScheduleTime(defaultScheduleTime());
+        if (scheduleDetail) setTimeout(function () { scheduleDetail.focus(); }, 40);
       }
+      savePrefs();
+      updatePreview();
     }
 
     function syncLayout() {
       var show = hasSchedule();
       scheduleFields.classList.toggle('d-none', !show);
-      arrivalSection.classList.toggle('d-none', show);
-      arrStep.textContent = '2';
-      dinStep.textContent = show ? '2' : '3';
+      titleSection.classList.toggle('is-schedule-mode', show);
+      patternGroup.classList.toggle('d-none', show);
+      scheduleTimeGroup.classList.toggle('d-none', !show);
+      arrTitle.textContent = show ? '予定のあと、家に着く時間' : '家に着く時間';
+      arrHint.textContent = show
+        ? '予定が終わったあとの到着です（メッセージ2行目）'
+        : 'メッセージの2行目になります';
     }
 
     function getDinnerKey() {
@@ -274,11 +275,9 @@ export const PAGE_HTML = `<!DOCTYPE html>
 
     function loadPrefs() {
       try {
-        var raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) {
-          // migrate v3
-          raw = localStorage.getItem('okaeri_prefs_v3');
-        }
+        var raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem('okaeri_prefs_v4')
+          || localStorage.getItem('okaeri_prefs_v3');
         if (!raw) return;
         var p = JSON.parse(raw);
         if (p.dinnerKey) {
@@ -325,15 +324,13 @@ export const PAGE_HTML = `<!DOCTYPE html>
       renderScheduleTimes();
       loadPrefs();
       modeChips.forEach(function (btn) {
-        var on = btn.getAttribute('data-mode') === selectedMode;
-        btn.classList.toggle('active', on);
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === selectedMode);
       });
       syncLayout();
-      if (!localStorage.getItem(STORAGE_KEY) && !localStorage.getItem('okaeri_prefs_v3')) {
-        setPattern(defaultPatternIndex());
-      } else {
-        setPattern(selectedIndex);
-      }
+      var hasSaved = !!(localStorage.getItem(STORAGE_KEY)
+        || localStorage.getItem('okaeri_prefs_v4')
+        || localStorage.getItem('okaeri_prefs_v3'));
+      setPattern(hasSaved ? selectedIndex : defaultPatternIndex());
       if (selectedScheduleTime) setScheduleTime(selectedScheduleTime);
       updatePreview();
     }

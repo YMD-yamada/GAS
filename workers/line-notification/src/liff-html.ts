@@ -66,7 +66,7 @@ export function buildLiffHtml(liffId: string): string {
   <div id="app" class="d-none">
     <div class="app-shell">
       <h1 class="app-title">おかえり連絡</h1>
-      <p class="app-sub">家族に伝えるのは3つだけ<br />状態・到着・夕飯</p>
+      <p class="app-sub">家族に伝えるのは3つだけ<br />題名・到着・夕飯</p>
       <p class="text-center small mb-2" id="planBadge"></p>
 
       <div class="preview-wrap">
@@ -74,33 +74,40 @@ export function buildLiffHtml(liffId: string): string {
         <div class="preview-bubble" id="preview"></div>
       </div>
 
-      <section class="section" id="situationSection">
-        <p class="section-label"><span class="step-num">1</span>いまの状態</p>
-        <p class="section-hint">メッセージの1行目（題名）になります</p>
+      <section class="section" id="titleSection">
+        <p class="section-label"><span class="step-num">1</span>題名（どう帰る？）</p>
+        <p class="section-hint">メッセージの1行目。似た選択はここにまとめています</p>
+        <p class="chip-group-label">いつもの帰り方</p>
         <div class="chip-grid five" role="group">
           <button type="button" class="chip wide active" data-mode="none">そのまま帰る</button>
           <button type="button" class="chip" data-mode="overtime">残業しそう</button>
           <button type="button" class="chip" data-mode="late">遅れそう</button>
           <button type="button" class="chip" data-mode="drinking">飲み会</button>
           <button type="button" class="chip" data-mode="errand">寄り道</button>
-          <button type="button" class="chip wide" data-mode="schedule">予定あり（買い物など）</button>
         </div>
-        <div id="scheduleFields" class="inline-panel d-none" style="margin-top:0.75rem;padding:0.85rem 0.75rem;border-radius:0.85rem;background:#f0f7ff;border:1.5px solid #bfdbfe">
+        <hr class="chip-divider" />
+        <p class="chip-group-label">用事があるとき</p>
+        <div class="chip-grid" role="group">
+          <button type="button" class="chip wide" data-mode="schedule">予定あり（買い物・病院など）</button>
+        </div>
+        <div id="scheduleFields" class="inline-panel d-none">
+          <p class="inline-panel-title">予定の内容</p>
           <label for="scheduleDetail" class="field-label">何の予定？</label>
           <input id="scheduleDetail" type="text" maxlength="60" class="form-control" placeholder="例：買い物、病院" />
-          <p class="field-label" style="margin-top:0.55rem">何時ごろ着く？</p>
-          <div class="chip-grid" id="scheduleTimeGroup" role="group"></div>
-          <input type="hidden" id="scheduleTime" value="" />
+          <p class="section-hint" style="margin:0.45rem 0 0">到着時間は下の「2」で選びます</p>
         </div>
       </section>
 
       <section class="section" id="arrivalSection">
-        <p class="section-label"><span class="step-num" id="arrStep">2</span>家に着く時間</p>
+        <p class="section-label"><span class="step-num">2</span><span id="arrTitle">家に着く時間</span></p>
+        <p class="section-hint" id="arrHint">メッセージの2行目になります</p>
         <div class="chip-grid" id="patternGroup" role="group"></div>
+        <div class="chip-grid d-none" id="scheduleTimeGroup" role="group"></div>
+        <input type="hidden" id="scheduleTime" value="" />
       </section>
 
       <section class="section">
-        <p class="section-label"><span class="step-num" id="dinStep">3</span>夕飯どうする？</p>
+        <p class="section-label"><span class="step-num">3</span>夕飯どうする？</p>
         <div class="segment-wrap" role="group">
           <input type="radio" name="dinner" id="d-home" value="home" checked />
           <label for="d-home">家で食べる</label>
@@ -148,9 +155,9 @@ export function buildLiffHtml(liffId: string): string {
     var btnSend = document.getElementById('btnSend');
     var preview = document.getElementById('preview');
     var scheduleFields = document.getElementById('scheduleFields');
-    var arrivalSection = document.getElementById('arrivalSection');
-    var arrStep = document.getElementById('arrStep');
-    var dinStep = document.getElementById('dinStep');
+    var titleSection = document.getElementById('titleSection');
+    var arrTitle = document.getElementById('arrTitle');
+    var arrHint = document.getElementById('arrHint');
     var modeChips = document.querySelectorAll('[data-mode]');
     var selectedMode = 'none';
     var selectedScheduleTime = '';
@@ -251,9 +258,15 @@ export function buildLiffHtml(liffId: string): string {
     function syncLayout() {
       var show = hasSchedule();
       scheduleFields.classList.toggle('d-none', !show);
-      arrivalSection.classList.toggle('d-none', show);
-      if (arrStep) arrStep.textContent = '2';
-      if (dinStep) dinStep.textContent = show ? '2' : '3';
+      titleSection.classList.toggle('is-schedule-mode', show);
+      patternGroup.classList.toggle('d-none', show);
+      scheduleTimeGroup.classList.toggle('d-none', !show);
+      if (arrTitle) arrTitle.textContent = show ? '予定のあと、家に着く時間' : '家に着く時間';
+      if (arrHint) {
+        arrHint.textContent = show
+          ? '予定が終わったあとの到着です（メッセージ2行目）'
+          : 'メッセージの2行目になります';
+      }
     }
 
     function getDinnerKey() {
