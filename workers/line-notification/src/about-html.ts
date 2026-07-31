@@ -62,7 +62,7 @@ export const ABOUT_HTML = `<!DOCTYPE html>
           <div class="card-body text-center">
             <div class="feature-icon mb-2">🍚</div>
             <h2 class="h6 fw-bold">夕飯の連絡</h2>
-            <p class="small text-muted mb-0">家で食べる／食べて帰る／いらないをまとめて送信</p>
+            <p class="small text-muted mb-0">家で食べる／いらない（外で食べる）をまとめて送信</p>
           </div>
         </div>
       </div>

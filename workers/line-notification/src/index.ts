@@ -8,6 +8,7 @@ import {
   PATTERNS,
   SITUATION_TITLES,
   buildMessageText,
+  normalizeDinnerKey,
   resolveMessageMode,
   type MessageMode
 } from './message-builder';
@@ -270,7 +271,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   }
 
   const patternIndex = Number(body.patternIndex);
-  const dinnerKey = String(body.dinnerKey ?? '');
+  const dinnerKeyRaw = String(body.dinnerKey ?? '');
   const hasSchedule = coerceBool(body.hasSchedule);
   const scheduleTime = String(body.scheduleTime ?? '').trim();
   const scheduleDetail = String(body.scheduleDetail ?? '').trim();
@@ -280,9 +281,10 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   if (!Number.isInteger(patternIndex) || patternIndex < 0 || patternIndex >= patterns.length) {
     return jsonResponse({ ok: false, error: '到着パターンが不正です。' }, 400);
   }
-  if (!Object.prototype.hasOwnProperty.call(DINNER_LABELS, dinnerKey)) {
+  if (!Object.prototype.hasOwnProperty.call(DINNER_LABELS, dinnerKeyRaw)) {
     return jsonResponse({ ok: false, error: '夕飯オプションが不正です。' }, 400);
   }
+  const dinnerKey = normalizeDinnerKey(dinnerKeyRaw);
   if (!Object.prototype.hasOwnProperty.call(SITUATION_TITLES, situationKey)) {
     return jsonResponse({ ok: false, error: '状態の選択が不正です。' }, 400);
   }
@@ -588,28 +590,64 @@ async function handleDirectLogRequest(event: unknown, token: string, env: Env): 
 
 async function buildLogResponseText(commandText: string, env: Env): Promise<string> {
   if (!commandText) return '';
+  const text = commandText.trim();
+  const normalized = text.replace(/\s+/g, ' ');
+  const lower = normalized.toLowerCase();
 
-  if (commandText === 'ログ ヘルプ' || commandText === 'help' || commandText === 'ヘルプ') {
+  const isHelp =
+    normalized === 'ログ ヘルプ' ||
+    normalized === 'ログヘルプ' ||
+    lower === 'help' ||
+    normalized === 'ヘルプ' ||
+    normalized === '使い方';
+  if (isHelp) {
     return [
-      '📒 ログ参照コマンド',
-      '・最新',
-      '・ログ 3  （直近3件）',
-      '・夕飯 / 到着 / 予定',
+      '📒 おかえり連絡ログ',
+      '・ログ / 最新  …最新1件',
+      '・ログ 3  …直近N件（最大20）',
+      '・今日  …本日の送信',
+      '・夕飯 / 到着 / 予定  …最新の該当項目',
+      '・統計  …よく使う到着・夕飯',
+      '・失敗  …直近の失敗',
       '・ログ ヘルプ'
     ].join('\n');
   }
 
-  if (commandText === '最新') {
+  if (
+    normalized === '最新' ||
+    normalized === 'ログ' ||
+    normalized === '履歴' ||
+    normalized === 'どうなった' ||
+    normalized === '帰った？' ||
+    normalized === 'かえった？'
+  ) {
     const rows = await getRecentLogs(env, 1);
     return formatLatestLog(rows[0]);
   }
 
-  if (commandText === '夕飯' || commandText === '到着' || commandText === '予定') {
+  if (normalized === '夕飯' || normalized === '到着' || normalized === '予定') {
     const rows = await getRecentLogs(env, 1);
-    return formatLatestField(rows[0], commandText);
+    return formatLatestField(rows[0], normalized);
   }
 
-  const match = commandText.match(/^ログ\s+(\d{1,2})$/);
+  if (normalized === '今日' || normalized === 'きょう' || normalized === '本日') {
+    const rows = await getRecentLogs(env, 30);
+    return formatTodayLogs(rows);
+  }
+
+  if (normalized === '統計' || normalized === 'よく使う' || normalized === 'まとめ') {
+    const rows = await getRecentLogs(env, 40);
+    return formatLogStats(rows);
+  }
+
+  if (normalized === '失敗' || normalized === 'エラー') {
+    const rows = await getRecentLogs(env, 20);
+    const failed = rows.filter((r) => r.status !== 'SUCCESS');
+    if (!failed.length) return '✅ 直近に失敗ログはありません。';
+    return formatRecentLogs(failed.slice(0, 5));
+  }
+
+  const match = normalized.match(/^ログ\s*(\d{1,2})$/);
   if (match) {
     const n = Math.min(20, Math.max(1, parseInt(match[1], 10)));
     const rows = await getRecentLogs(env, n);
@@ -619,23 +657,53 @@ async function buildLogResponseText(commandText: string, env: Env): Promise<stri
   return '';
 }
 
+function tokyoDateKey(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date(iso));
+}
+
+function todayTokyoKey(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
 function formatLatestLog(row: LogRow | undefined): string {
   if (!row) return '📭 ログがまだありません。';
-  return [
-    '📌 最新ログ',
+  const lines = [
+    '📌 最新の連絡',
     '🕒 ' + formatDate(row.created_at),
-    '🚦 状態: ' + row.status,
-    '🧭 到着: ' + (row.arrival ?? ''),
-    '🍚 夕飯: ' + (row.dinner_label ?? ''),
-    '📝 予定: ' + (row.schedule_detail || 'なし'),
-    '⏰ 予定時刻: ' + (row.schedule_time || 'なし')
-  ].join('\n');
+    '🚦 ' + row.status
+  ];
+  if (row.sent_text) {
+    lines.push('———', row.sent_text);
+  } else {
+    lines.push(
+      '🧭 到着: ' + (row.arrival ?? ''),
+      '🍚 夕飯: ' + (row.dinner_label ?? ''),
+      '📝 予定: ' + (row.schedule_detail || 'なし')
+    );
+  }
+  if (row.status !== 'SUCCESS' && row.error_message) {
+    lines.push('⚠️ ' + row.error_message);
+  }
+  return lines.join('\n');
 }
 
 function formatLatestField(row: LogRow | undefined, fieldName: string): string {
   if (!row) return '📭 ログがまだありません。';
   if (fieldName === '夕飯') return '🍚 最新の夕飯: ' + (row.dinner_label || '未設定');
-  if (fieldName === '到着') return '🕒 最新の到着予定: ' + (row.arrival || '未設定');
+  if (fieldName === '到着') {
+    const arrival = row.has_schedule ? row.schedule_time || row.arrival : row.arrival;
+    return '🕒 最新の到着予定: ' + (arrival || '未設定');
+  }
   return [
     '📌 最新の予定',
     '📝 内容: ' + (row.schedule_detail || 'なし'),
@@ -645,22 +713,74 @@ function formatLatestField(row: LogRow | undefined, fieldName: string): string {
 
 function formatRecentLogs(rows: LogRow[]): string {
   if (!rows.length) return '📭 ログがまだありません。';
-  const lines = ['📚 直近' + rows.length + '件のログ'];
+  const lines = ['📚 直近' + rows.length + '件'];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
+    const arrival = r.has_schedule ? r.schedule_time || r.arrival : r.arrival;
+    const title =
+      r.has_schedule && r.schedule_detail
+        ? '予定:' + r.schedule_detail
+        : (r.sent_text || '').split('\n')[0] || r.pattern_label || '-';
     lines.push(
       String(i + 1) +
         '. ' +
         formatDate(r.created_at) +
         ' / ' +
-        r.status +
-        ' / 到着:' +
-        (r.arrival ?? '') +
-        ' / 夕飯:' +
+        (r.status === 'SUCCESS' ? 'OK' : r.status) +
+        ' / ' +
+        title +
+        ' / 着:' +
+        (arrival ?? '') +
+        ' / 夕:' +
         (r.dinner_label ?? '')
     );
   }
   return lines.join('\n');
+}
+
+function formatTodayLogs(rows: LogRow[]): string {
+  const key = todayTokyoKey();
+  const today = rows.filter((r) => tokyoDateKey(r.created_at) === key);
+  if (!today.length) return '📭 今日の送信ログはまだありません。';
+  return ['📅 今日の連絡（' + today.length + '件）', ...formatRecentLogs(today).split('\n').slice(1)].join(
+    '\n'
+  );
+}
+
+function formatLogStats(rows: LogRow[]): string {
+  const ok = rows.filter((r) => r.status === 'SUCCESS');
+  if (!ok.length) return '📭 統計に使える成功ログがまだありません。';
+
+  const arrivals: Record<string, number> = {};
+  const dinners: Record<string, number> = {};
+  let scheduleCount = 0;
+  for (const r of ok) {
+    const arrival = (r.has_schedule ? r.schedule_time || r.arrival : r.arrival) || '不明';
+    arrivals[arrival] = (arrivals[arrival] || 0) + 1;
+    const dinner = r.dinner_label || '不明';
+    dinners[dinner] = (dinners[dinner] || 0) + 1;
+    if (r.has_schedule) scheduleCount += 1;
+  }
+
+  function topKey(map: Record<string, number>): string {
+    let best = '';
+    let n = -1;
+    for (const k of Object.keys(map)) {
+      if (map[k] > n) {
+        n = map[k];
+        best = k;
+      }
+    }
+    return best + '（' + n + '回）';
+  }
+
+  return [
+    '📊 直近' + ok.length + '件の傾向',
+    '🕒 よく使う到着: ' + topKey(arrivals),
+    '🍚 よく使う夕飯: ' + topKey(dinners),
+    '📝 予定あり: ' + scheduleCount + '件 / ' + ok.length + '件',
+    '✅ 成功率: ' + Math.round((ok.length / rows.length) * 100) + '%（参照' + rows.length + '件）'
+  ].join('\n');
 }
 
 function formatDate(iso: string): string {

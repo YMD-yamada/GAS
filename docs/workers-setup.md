@@ -76,7 +76,15 @@ ALTER TABLE notification_log ADD COLUMN message_mode TEXT;
 
 個別トーク（1:1）および家族グループ内で次が使えます。
 
-- `最新` / `ログ 3` / `夕飯` / `到着` / `予定` / `ログ ヘルプ`
+- `ログ` / `最新` — 最新1件（送信文面つき）
+- `ログ 3` — 直近N件（最大20）
+- `今日` — 本日の送信一覧
+- `夕飯` / `到着` / `予定` — 最新の該当項目
+- `統計` — よく使う到着・夕飯の傾向
+- `失敗` — 直近の失敗ログ
+- `ログ ヘルプ` — コマンド一覧
+
+Webhook URL: `https://line-notification-home.ymd-hude.workers.dev/webhook` が有効であること。
 
 ## 第三者向けパス（コード済み）
 

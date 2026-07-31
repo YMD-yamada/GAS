@@ -8,11 +8,17 @@ export const PATTERNS = [
   { id: 'p5', label: '20時半終了', arrival: '22:00前' }
 ] as const;
 
+/** 夕飯は「家で食べる」か「いらない（外で食べる）」の2択。eatOut は後方互換で none 扱い */
 export const DINNER_LABELS: Record<string, string> = {
   home: '家で食べます',
-  eatOut: '食べて帰ります',
-  none: 'いりません'
+  none: 'いりません',
+  eatOut: 'いりません'
 };
+
+export function normalizeDinnerKey(key: string): 'home' | 'none' {
+  if (key === 'home') return 'home';
+  return 'none';
+}
 
 /** 1行目の題名（状態） */
 export const SITUATION_TITLES: Record<string, string> = {

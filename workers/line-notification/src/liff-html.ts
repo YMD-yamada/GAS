@@ -111,10 +111,8 @@ export function buildLiffHtml(liffId: string): string {
         <div class="segment-wrap" role="group">
           <input type="radio" name="dinner" id="d-home" value="home" checked />
           <label for="d-home">家で食べる</label>
-          <input type="radio" name="dinner" id="d-eat" value="eatOut" />
-          <label for="d-eat">食べて帰る</label>
           <input type="radio" name="dinner" id="d-none" value="none" />
-          <label for="d-none">いらない</label>
+          <label for="d-none">いらない（外で食べる）</label>
         </div>
       </section>
 
@@ -166,7 +164,7 @@ export function buildLiffHtml(liffId: string): string {
     var toastEl = document.getElementById('toast');
     var toastBody = document.getElementById('toastBody');
     var toast = new bootstrap.Toast(toastEl, { delay: 2200 });
-    var DINNER_TEXT = { home: '家で食べます', eatOut: '食べて帰ります', none: 'いりません' };
+    var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
 
     function showToast(msg, ok) {
       toastBody.textContent = msg;
@@ -197,6 +195,69 @@ export function buildLiffHtml(liffId: string): string {
 
     function hasSchedule() { return selectedMode === 'schedule'; }
     function situationKeyForApi() { return hasSchedule() ? 'none' : selectedMode; }
+
+    function nowMinutesJst() {
+      var parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Tokyo', hour: 'numeric', minute: 'numeric', hour12: false
+      }).formatToParts(new Date());
+      var h = 0, m = 0;
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'hour') h = parseInt(parts[i].value, 10);
+        if (parts[i].type === 'minute') m = parseInt(parts[i].value, 10);
+      }
+      if (h === 24) h = 0;
+      return h * 60 + m;
+    }
+
+    function parseClockMinutes(text) {
+      var s = String(text || '');
+      var m = s.match(/(\d{1,2}):(\d{2})/);
+      if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      m = s.match(/(\d{1,2})時半/);
+      if (m) return parseInt(m[1], 10) * 60 + 30;
+      m = s.match(/(\d{1,2})時/);
+      if (m) return parseInt(m[1], 10) * 60;
+      return null;
+    }
+
+    function defaultPatternIndex() {
+      if (!patterns.length) return 0;
+      var now = nowMinutesJst();
+      for (var i = 0; i < patterns.length; i++) {
+        var mins = parseClockMinutes(patterns[i].arrival);
+        if (mins != null && mins > now) return i;
+      }
+      return patterns.length - 1;
+    }
+
+    function defaultScheduleTime() {
+      var now = nowMinutesJst();
+      var threshold = now + 30;
+      for (var i = 0; i < SCHEDULE_TIMES.length; i++) {
+        var t = SCHEDULE_TIMES[i];
+        if (String(t).indexOf('翌日') === 0) {
+          if (threshold >= 24 * 60) return t;
+          continue;
+        }
+        var mins = parseClockMinutes(t);
+        if (mins != null && mins >= threshold) return t;
+      }
+      for (var j = 0; j < SCHEDULE_TIMES.length; j++) {
+        if (String(SCHEDULE_TIMES[j]).indexOf('翌日') === 0) return SCHEDULE_TIMES[j];
+      }
+      return SCHEDULE_TIMES[SCHEDULE_TIMES.length - 1];
+    }
+
+    function resetFormDefaults() {
+      selectedMode = 'none';
+      selectedScheduleTime = '';
+      scheduleDetail.value = '';
+      var home = document.getElementById('d-home');
+      if (home) home.checked = true;
+      setMode('none');
+      setPattern(defaultPatternIndex());
+      setScheduleTime(defaultScheduleTime());
+    }
 
     function renderPatterns() {
       patternGroup.innerHTML = '';
@@ -247,8 +308,7 @@ export function buildLiffHtml(liffId: string): string {
       });
       syncLayout();
       if (hasSchedule() && !selectedScheduleTime) {
-        var h = new Date().getHours();
-        setScheduleTime(h < 20 ? '21:00' : h < 22 ? '23:00' : '翌日 00:00');
+        setScheduleTime(defaultScheduleTime());
         setTimeout(function () { scheduleDetail.focus(); }, 50);
       } else {
         updatePreview();
@@ -271,7 +331,8 @@ export function buildLiffHtml(liffId: string): string {
 
     function getDinnerKey() {
       var r = document.querySelector('input[name="dinner"]:checked');
-      return r ? r.value : 'home';
+      var v = r ? r.value : 'home';
+      return v === 'home' ? 'home' : 'none';
     }
 
     function updatePreview() {
@@ -292,8 +353,7 @@ export function buildLiffHtml(liffId: string): string {
       patterns = (userSettings && userSettings.patterns) || [];
       renderPatterns();
       renderScheduleTimes();
-      setPattern(0);
-      setMode(selectedMode);
+      resetFormDefaults();
     }
 
     function initLiff() {
@@ -404,8 +464,10 @@ export function buildLiffHtml(liffId: string): string {
         .then(function (out) {
           btnSend.disabled = false;
           btnSend.textContent = prev;
-          if (out.ok && out.data.ok) showToast('送りました', true);
-          else showToast((out.data && out.data.error) || '送信失敗', false);
+          if (out.ok && out.data.ok) {
+            showToast('送りました', true);
+            resetFormDefaults();
+          } else showToast((out.data && out.data.error) || '送信失敗', false);
         })
         .catch(function (err) {
           btnSend.disabled = false;

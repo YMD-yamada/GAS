@@ -79,10 +79,8 @@ export const PAGE_HTML = `<!DOCTYPE html>
       <div class="segment-wrap" role="group" aria-label="夕飯">
         <input type="radio" name="dinner" id="d-home" value="home" checked />
         <label for="d-home">家で食べる</label>
-        <input type="radio" name="dinner" id="d-eat" value="eatOut" />
-        <label for="d-eat">食べて帰る</label>
         <input type="radio" name="dinner" id="d-none" value="none" />
-        <label for="d-none">いらない</label>
+        <label for="d-none">いらない（外で食べる）</label>
       </div>
     </section>
 
@@ -108,9 +106,8 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <script>
     ${CLIENT_SCRIPT}
 
-    var STORAGE_KEY = 'okaeri_prefs_v5';
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
-    var DINNER_TEXT = { home: '家で食べます', eatOut: '食べて帰ります', none: 'いりません' };
+    var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
     var patterns = [];
     var selectedIndex = 0;
     var selectedMode = 'none';
@@ -146,22 +143,85 @@ export const PAGE_HTML = `<!DOCTYPE html>
       return hasSchedule() ? 'none' : selectedMode;
     }
 
-    function defaultPatternIndex() {
-      var h = new Date().getHours();
-      if (h < 17) return 0;
-      if (h < 18) return 1;
-      if (h < 19) return 2;
-      if (h < 20) return 3;
-      return Math.min(4, Math.max(0, patterns.length - 1));
+    /** 端末の Asia/Tokyo 現在時刻（分） */
+    function nowMinutesJst() {
+      var parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Tokyo',
+        hour: 'numeric',
+        minute: 'numeric',
+        hour12: false
+      }).formatToParts(new Date());
+      var h = 0;
+      var m = 0;
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'hour') h = parseInt(parts[i].value, 10);
+        if (parts[i].type === 'minute') m = parseInt(parts[i].value, 10);
+      }
+      if (h === 24) h = 0;
+      return h * 60 + m;
     }
 
+    function parseClockMinutes(text) {
+      var s = String(text || '');
+      var m = s.match(/(\d{1,2}):(\d{2})/);
+      if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      m = s.match(/(\d{1,2})時半/);
+      if (m) return parseInt(m[1], 10) * 60 + 30;
+      m = s.match(/(\d{1,2})時/);
+      if (m) return parseInt(m[1], 10) * 60;
+      return null;
+    }
+
+    /** いま以降に着く最短の到着チップを選ぶ */
+    function defaultPatternIndex() {
+      if (!patterns.length) return 0;
+      var now = nowMinutesJst();
+      var best = patterns.length - 1;
+      for (var i = 0; i < patterns.length; i++) {
+        var mins = parseClockMinutes(patterns[i].arrival);
+        if (mins == null) continue;
+        if (mins > now) return i;
+      }
+      return best;
+    }
+
+    /** いまから約30分以上先の時刻チップを選ぶ */
     function defaultScheduleTime() {
-      var h = new Date().getHours();
-      if (h < 19) return '20:00';
-      if (h < 20) return '21:00';
-      if (h < 21) return '22:00';
-      if (h < 22) return '23:00';
-      return '翌日 00:00';
+      var now = nowMinutesJst();
+      var threshold = now + 30;
+      for (var i = 0; i < SCHEDULE_TIMES.length; i++) {
+        var t = SCHEDULE_TIMES[i];
+        if (String(t).indexOf('翌日') === 0) {
+          if (threshold >= 24 * 60) return t;
+          continue;
+        }
+        var mins = parseClockMinutes(t);
+        if (mins == null) continue;
+        if (mins >= threshold) return t;
+      }
+      for (var j = 0; j < SCHEDULE_TIMES.length; j++) {
+        if (String(SCHEDULE_TIMES[j]).indexOf('翌日') === 0) return SCHEDULE_TIMES[j];
+      }
+      return SCHEDULE_TIMES[SCHEDULE_TIMES.length - 1];
+    }
+
+    function clearLegacyPrefs() {
+      try {
+        ['okaeri_prefs_v5', 'okaeri_prefs_v4', 'okaeri_prefs_v3'].forEach(function (k) {
+          localStorage.removeItem(k);
+        });
+      } catch (e) {}
+    }
+
+    function resetFormDefaults() {
+      selectedMode = 'none';
+      selectedScheduleTime = '';
+      scheduleDetail.value = '';
+      var home = document.getElementById('d-home');
+      if (home) home.checked = true;
+      setMode('none');
+      setPattern(defaultPatternIndex());
+      setScheduleTime(defaultScheduleTime());
     }
 
     function renderPatterns() {
@@ -196,7 +256,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
         btn.classList.toggle('active', i === index);
         btn.setAttribute('aria-pressed', i === index ? 'true' : 'false');
       });
-      savePrefs();
       updatePreview();
     }
 
@@ -208,7 +267,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
         btn.classList.toggle('active', on);
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
-      savePrefs();
       updatePreview();
     }
 
@@ -224,7 +282,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
         if (!selectedScheduleTime) setScheduleTime(defaultScheduleTime());
         if (scheduleDetail) setTimeout(function () { scheduleDetail.focus(); }, 40);
       }
-      savePrefs();
       updatePreview();
     }
 
@@ -242,7 +299,8 @@ export const PAGE_HTML = `<!DOCTYPE html>
 
     function getDinnerKey() {
       var r = document.querySelector('input[name="dinner"]:checked');
-      return r ? r.value : 'home';
+      var v = r ? r.value : 'home';
+      return v === 'home' ? 'home' : 'none';
     }
 
     function updatePreview() {
@@ -261,44 +319,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
       btnSend.textContent = getSendButtonLabel();
     }
 
-    function savePrefs() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          patternIndex: selectedIndex,
-          dinnerKey: getDinnerKey(),
-          mode: selectedMode,
-          scheduleTime: selectedScheduleTime,
-          scheduleDetail: scheduleDetail.value
-        }));
-      } catch (e) {}
-    }
-
-    function loadPrefs() {
-      try {
-        var raw = localStorage.getItem(STORAGE_KEY)
-          || localStorage.getItem('okaeri_prefs_v4')
-          || localStorage.getItem('okaeri_prefs_v3');
-        if (!raw) return;
-        var p = JSON.parse(raw);
-        if (p.dinnerKey) {
-          var d = document.querySelector('input[name="dinner"][value="' + p.dinnerKey + '"]');
-          if (d) d.checked = true;
-        }
-        if (p.mode) {
-          selectedMode = p.mode;
-        } else if (p.scheduleMode === 'has') {
-          selectedMode = 'schedule';
-        } else if (p.situationKey) {
-          selectedMode = p.situationKey;
-        }
-        if (p.scheduleTime) selectedScheduleTime = p.scheduleTime;
-        if (p.scheduleDetail) scheduleDetail.value = p.scheduleDetail;
-        if (typeof p.patternIndex === 'number' && p.patternIndex < patterns.length) {
-          selectedIndex = p.patternIndex;
-        }
-      } catch (e) {}
-    }
-
     modeChips.forEach(function (btn) {
       btn.addEventListener('click', function () {
         setMode(btn.getAttribute('data-mode'));
@@ -306,9 +326,9 @@ export const PAGE_HTML = `<!DOCTYPE html>
     });
 
     document.querySelectorAll('input[name="dinner"]').forEach(function (el) {
-      el.addEventListener('change', function () { savePrefs(); updatePreview(); });
+      el.addEventListener('change', updatePreview);
     });
-    scheduleDetail.addEventListener('input', function () { savePrefs(); updatePreview(); });
+    scheduleDetail.addEventListener('input', updatePreview);
 
     var fallbackPatterns = [
       { label: '17時半終了', arrival: '19:00前' },
@@ -320,19 +340,10 @@ export const PAGE_HTML = `<!DOCTYPE html>
 
     function boot(list) {
       patterns = list && list.length ? list : fallbackPatterns;
+      clearLegacyPrefs();
       renderPatterns();
       renderScheduleTimes();
-      loadPrefs();
-      modeChips.forEach(function (btn) {
-        btn.classList.toggle('active', btn.getAttribute('data-mode') === selectedMode);
-      });
-      syncLayout();
-      var hasSaved = !!(localStorage.getItem(STORAGE_KEY)
-        || localStorage.getItem('okaeri_prefs_v4')
-        || localStorage.getItem('okaeri_prefs_v3'));
-      setPattern(hasSaved ? selectedIndex : defaultPatternIndex());
-      if (selectedScheduleTime) setScheduleTime(selectedScheduleTime);
-      updatePreview();
+      resetFormDefaults();
     }
 
     fetch('/api/patterns')
@@ -375,7 +386,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
           btnSend.textContent = prevLabel;
           if (out.ok && out.data && out.data.ok) {
             showToast('送りました', true);
-            savePrefs();
+            resetFormDefaults();
           } else {
             showToast((out.data && out.data.error) || '送信に失敗しました', false);
           }
