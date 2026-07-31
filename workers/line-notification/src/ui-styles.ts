@@ -173,6 +173,7 @@ export const UI_STYLES = `
       font-size: 0.95rem;
       font-weight: 600;
       line-height: 1.55;
+      text-align: center;
       box-shadow: 0 0.35rem 1rem rgba(6, 199, 85, 0.25);
       min-height: 4.5rem;
     }

@@ -7,6 +7,7 @@ import {
   FREE_PATTERN_LIMIT,
   PATTERNS,
   SITUATION_TITLES,
+  buildCenteredFlexMessage,
   buildMessageText,
   normalizeDinnerKey,
   resolveMessageMode,
@@ -313,7 +314,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     situationKey
   });
 
-  const lineRes = await linePush(toId, [{ type: 'text', text }], token);
+  const lineRes = await linePush(toId, [buildCenteredFlexMessage(text)], token);
   const logBase = {
     toId,
     patternId: pattern.id,
@@ -578,7 +579,8 @@ async function handleDirectLogRequest(event: unknown, token: string, env: Env): 
     replyToken?: string;
   };
   if (ev.type !== 'message' || !ev.source) return;
-  if (ev.source.type !== 'user' && ev.source.type !== 'group') return;
+  // ログ照会は1:1（user）のみ。グループでは応答しない
+  if (ev.source.type !== 'user') return;
   if (!ev.message || ev.message.type !== 'text' || !ev.replyToken) return;
 
   const text = String(ev.message.text ?? '').trim();

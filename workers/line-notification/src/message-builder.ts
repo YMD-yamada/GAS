@@ -98,6 +98,43 @@ export function buildMessageText(input: {
   return lines.slice(0, MAX_MESSAGE_LINES).join('\n');
 }
 
+/** LINE 送信用: 中央揃えの Flex メッセージ */
+export function buildCenteredFlexMessage(text: string): {
+  type: 'flex';
+  altText: string;
+  contents: Record<string, unknown>;
+} {
+  const lines = text.split('\n').filter((l) => l.length > 0).slice(0, MAX_MESSAGE_LINES);
+  const contents = lines.map((line, i) => ({
+    type: 'text',
+    text: line,
+    wrap: true,
+    align: 'center',
+    size: i === 0 ? 'md' : 'sm',
+    weight: i === 0 ? 'bold' : 'regular',
+    color: i === 0 ? '#111111' : '#333333',
+    margin: i === 0 ? 'none' : 'md'
+  }));
+
+  return {
+    type: 'flex',
+    altText: text.slice(0, 400),
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        paddingAll: '16px',
+        contents: contents.length
+          ? contents
+          : [{ type: 'text', text: ' ', align: 'center' }]
+      }
+    }
+  };
+}
+
 export function getSendButtonLabel(): string {
   return 'LINEに送る';
 }

@@ -74,7 +74,7 @@ ALTER TABLE notification_log ADD COLUMN message_mode TEXT;
 
 ## 4. LINE ログコマンド
 
-個別トーク（1:1）および家族グループ内で次が使えます。
+**個別トーク（1:1）のみ**応答します。グループ内ではログ照会に応答しません。
 
 - `ログ` / `最新` — 最新1件（送信文面つき）
 - `ログ 3` — 直近N件（最大20）
@@ -83,6 +83,8 @@ ALTER TABLE notification_log ADD COLUMN message_mode TEXT;
 - `統計` — よく使う到着・夕飯の傾向
 - `失敗` — 直近の失敗ログ
 - `ログ ヘルプ` — コマンド一覧
+
+家族への帰宅連絡は Flex メッセージ（中央揃え）で送信されます。
 
 Webhook URL: `https://line-notification-home.ymd-hude.workers.dev/webhook` が有効であること。
 
