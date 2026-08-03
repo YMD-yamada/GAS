@@ -1,0 +1,308 @@
+const STEPS = [
+  { id: 'intro', label: '1. はじめに' },
+  { id: 'channel', label: '2. チャネル作成' },
+  { id: 'tokens', label: '3. トークン' },
+  { id: 'destination', label: '4. 送信先' },
+  { id: 'launch', label: '5. 起動' },
+  { id: 'done', label: '6. 完了' }
+];
+
+let state = {
+  step: 'intro',
+  config: null,
+  worker: null
+};
+
+const panels = document.getElementById('panels');
+const stepNav = document.getElementById('stepNav');
+
+function go(step) {
+  state.step = step;
+  render();
+}
+
+function renderNav() {
+  stepNav.innerHTML = '';
+  const idx = STEPS.findIndex((s) => s.id === state.step);
+  STEPS.forEach((s, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = s.label;
+    if (s.id === state.step) btn.classList.add('on');
+    else if (i < idx) btn.classList.add('done');
+    btn.addEventListener('click', () => go(s.id));
+    stepNav.appendChild(btn);
+  });
+}
+
+function openUrl(url) {
+  fetch('/api/open-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url })
+  }).catch(() => {
+    window.open(url, '_blank', 'noopener');
+  });
+}
+
+function panelShell(title, bodyHtml) {
+  return `<section class="panel"><h2>${title}</h2>${bodyHtml}</section>`;
+}
+
+function renderIntro() {
+  panels.innerHTML = panelShell(
+    '自分専用インスタンスを作る',
+    `
+    <p>この Setup App は、<strong>あなた自身の Messaging API チャネル</strong>とローカル（または自分の Cloudflare）で「おかえり連絡」を動かします。</p>
+    <ul class="checklist">
+      <li>他人の公式 LINE には乗りません（友だち枠・設定の共有なし）</li>
+      <li>LINE アカウント／チャネルの<strong>自動作成はできません</strong>（LINE の制約）</li>
+      <li>画面の指示どおり Developers で作成し、トークンを貼るだけです</li>
+    </ul>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btnNext">はじめる</button>
+      <button type="button" class="btn btn-ghost" id="btnDocs">詳細ドキュメント</button>
+    </div>`
+  );
+  document.getElementById('btnNext').onclick = () => go('channel');
+  document.getElementById('btnDocs').onclick = () => openUrl('/docs/self-host.md');
+}
+
+function renderChannel() {
+  panels.innerHTML = panelShell(
+    'Messaging API チャネルを作成',
+    `
+    <p>LINE Developers で<strong>新しい</strong>チャネルを作ります（既存の他人の OA は使いません）。</p>
+    <ol class="checklist">
+      <li>LINE Developers にログインする</li>
+      <li>プロバイダーを選ぶ（なければ作成）</li>
+      <li>「Messaging API」チャネルを新規作成</li>
+      <li>チャネル名は「おかえり連絡」など分かりやすい名前でOK</li>
+    </ol>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" id="btnOpenDev">LINE Developers を開く</button>
+      <button type="button" class="btn btn-primary" id="btnNext">作成した → 次へ</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
+    </div>`
+  );
+  document.getElementById('btnOpenDev').onclick = () =>
+    openUrl('https://developers.line.biz/console/');
+  document.getElementById('btnNext').onclick = () => go('tokens');
+  document.getElementById('btnBack').onclick = () => go('intro');
+}
+
+function renderTokens() {
+  const c = state.config || {};
+  panels.innerHTML = panelShell(
+    'トークンを貼り付ける',
+    `
+    <p>チャネルの「Messaging API」設定から次をコピーして貼り付けます。</p>
+    <div class="field">
+      <label for="token">Channel access token（長期）</label>
+      <textarea id="token" rows="3" placeholder="発行したアクセストークン">${escapeAttr(c.hasToken ? '' : '')}</textarea>
+      <p class="hint">${c.hasToken ? '保存済み（変更する場合だけ再入力）' : 'チャネル基本設定 → Messaging API → チャネルアクセストークンを発行'}</p>
+    </div>
+    <div class="field">
+      <label for="secret">Channel secret（推奨）</label>
+      <input id="secret" type="password" autocomplete="off" placeholder="${c.hasSecret ? '保存済み（変更時のみ入力）' : 'チャネル基本設定の Channel secret'}" />
+    </div>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btnSave">保存して次へ</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
+    </div>
+    <div class="status" id="status" hidden></div>`
+  );
+  document.getElementById('btnBack').onclick = () => go('channel');
+  document.getElementById('btnSave').onclick = async () => {
+    const token = document.getElementById('token').value.trim();
+    const secret = document.getElementById('secret').value.trim();
+    const status = document.getElementById('status');
+    if (!token && !c.hasToken) {
+      status.hidden = false;
+      status.className = 'status err';
+      status.textContent = 'Channel access token を入力してください。';
+      return;
+    }
+    const body = {};
+    if (token) body.LINE_CHANNEL_ACCESS_TOKEN = token;
+    if (secret) body.LINE_CHANNEL_SECRET = secret;
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    status.hidden = false;
+    if (!res.ok || !data.ok) {
+      status.className = 'status err';
+      status.textContent = data.error || '保存に失敗しました';
+      return;
+    }
+    state.config = data.config;
+    status.className = 'status ok';
+    status.textContent = '.dev.vars に保存しました。';
+    setTimeout(() => go('destination'), 400);
+  };
+}
+
+function renderDestination() {
+  const c = state.config || {};
+  panels.innerHTML = panelShell(
+    '家族グループを送信先にする',
+    `
+    <ol class="checklist">
+      <li>作った公式アカウントを友だち追加する</li>
+      <li>家族の LINE グループにボットを招待する</li>
+      <li>グループで何かメッセージを送る（または Webhook 設定後に招待）</li>
+      <li>下記に <code>groupId</code>（例: Cxxxxxxxx）または自分の userId（Uxxxxxxxx）を貼る</li>
+    </ol>
+    <p class="hint">groupId の取り方: Webhook を一時的にセットし、グループ投稿時にサーバログ／取得メッセージで確認。テスト中は自分の userId でも可。</p>
+    <div class="field">
+      <label for="toId">LINE_TO_ID（groupId または userId）</label>
+      <input id="toId" type="text" value="${escapeAttr(c.lineToId || '')}" placeholder="Cxxxxxxxx または Uxxxxxxxx" />
+    </div>
+    <div class="codebox">Webhook URL（クラウド公開時）:\nhttps://&lt;あなたのWorkerドメイン&gt;/webhook\n\nローカル検証時はトンネル（cloudflared 等）が必要です。</div>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btnSave">保存して次へ</button>
+      <button type="button" class="btn btn-secondary" id="btnOpenDocs">送信先の取り方</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
+    </div>
+    <div class="status" id="status" hidden></div>`
+  );
+  document.getElementById('btnBack').onclick = () => go('tokens');
+  document.getElementById('btnOpenDocs').onclick = () => openUrl('/docs/self-host.md#destination');
+  document.getElementById('btnSave').onclick = async () => {
+    const toId = document.getElementById('toId').value.trim();
+    const status = document.getElementById('status');
+    if (!toId) {
+      status.hidden = false;
+      status.className = 'status err';
+      status.textContent = '送信先 ID を入力してください。';
+      return;
+    }
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ LINE_TO_ID: toId })
+    });
+    const data = await res.json();
+    status.hidden = false;
+    if (!res.ok || !data.ok) {
+      status.className = 'status err';
+      status.textContent = data.error || '保存に失敗しました';
+      return;
+    }
+    state.config = data.config;
+    go('launch');
+  };
+}
+
+function renderLaunch() {
+  const w = state.worker || {};
+  panels.innerHTML = panelShell(
+    'ローカルで起動する',
+    `
+    <p>設定ファイルを書いたうえで、Worker をローカル起動します。初回は D1 マイグレーションも実行します。</p>
+    <div class="actions">
+      <button type="button" class="btn btn-secondary" id="btnMigrate">1. マイグレーション</button>
+      <button type="button" class="btn btn-primary" id="btnStart">2. ローカル起動</button>
+      <button type="button" class="btn btn-ghost" id="btnStop" ${w.running ? '' : 'disabled'}>停止</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
+    </div>
+    <div class="status ${w.running ? 'ok' : ''}" id="status">${w.running ? '起動中: ' + (w.url || '') : 'まだ起動していません。'}</div>
+    <p class="hint">Windows ARM 等で wrangler が動かない場合は、表示されるコマンドを別環境で実行するか、後から自分の Cloudflare にデプロイしてください。</p>`
+  );
+  document.getElementById('btnBack').onclick = () => go('destination');
+  document.getElementById('btnMigrate').onclick = () => runAction('/api/migrate', 'マイグレーション');
+  document.getElementById('btnStart').onclick = () => runAction('/api/start-worker', '起動');
+  document.getElementById('btnStop').onclick = () => runAction('/api/stop-worker', '停止');
+}
+
+async function runAction(path, label) {
+  const status = document.getElementById('status');
+  status.className = 'status';
+  status.textContent = label + '中...';
+  try {
+    const res = await fetch(path, { method: 'POST' });
+    const data = await res.json();
+    if (data.worker) state.worker = data.worker;
+    status.className = res.ok && data.ok ? 'status ok' : 'status err';
+    status.textContent = data.message || data.error || JSON.stringify(data);
+    if (path === '/api/start-worker' && data.ok) {
+      setTimeout(() => go('done'), 600);
+    }
+    if (path === '/api/stop-worker') render();
+  } catch (err) {
+    status.className = 'status err';
+    status.textContent = String(err && err.message ? err.message : err);
+  }
+}
+
+function renderDone() {
+  const url = (state.worker && state.worker.url) || 'http://127.0.0.1:8787';
+  panels.innerHTML = panelShell(
+    '準備完了',
+    `
+    <p>自分専用の「おかえり連絡」が使える状態です。</p>
+    <div class="codebox">${escapeHtml(url)}</div>
+    <ul class="checklist">
+      <li>PC のブラウザで上記 URL を開く</li>
+      <li>スマホからは同一 Wi-Fi の場合、表示された LAN URL（あれば）を使う</li>
+      <li>送信画面は既存アプリと同じ（題名・到着・夕飯）</li>
+      <li>クラウド常時公開したい場合は、自分の Cloudflare にデプロイ（詳細ドキュメント参照）</li>
+    </ul>
+    <div class="actions">
+      <a class="btn btn-primary" href="${escapeAttr(url)}" target="_blank" rel="noopener">アプリを開く</a>
+      <button type="button" class="btn btn-secondary" id="btnRefresh">状態を更新</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">起動に戻る</button>
+    </div>
+    <div class="status" id="status"></div>`
+  );
+  document.getElementById('btnBack').onclick = () => go('launch');
+  document.getElementById('btnRefresh').onclick = async () => {
+    await refreshStatus();
+    const status = document.getElementById('status');
+    status.className = 'status ok';
+    status.textContent = state.worker && state.worker.running
+      ? 'Worker 起動中: ' + (state.worker.url || '')
+      : 'Worker は停止しています。起動ステップから再実行してください。';
+  };
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/"/g, '&quot;');
+}
+
+function render() {
+  renderNav();
+  const map = {
+    intro: renderIntro,
+    channel: renderChannel,
+    tokens: renderTokens,
+    destination: renderDestination,
+    launch: renderLaunch,
+    done: renderDone
+  };
+  (map[state.step] || renderIntro)();
+}
+
+async function refreshStatus() {
+  const res = await fetch('/api/status');
+  const data = await res.json();
+  if (data.config) state.config = data.config;
+  if (data.worker) state.worker = data.worker;
+}
+
+refreshStatus()
+  .then(() => {
+    if (state.config && state.config.ready) state.step = 'launch';
+    render();
+  })
+  .catch(() => render());

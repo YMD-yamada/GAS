@@ -88,26 +88,41 @@ ALTER TABLE notification_log ADD COLUMN message_mode TEXT;
 
 Webhook URL: `https://line-notification-home.ymd-hude.workers.dev/webhook` が有効であること。
 
-## 第三者向けパス（コード済み）
+## 第三者向け（共有 OA は使わない）
 
-| URL | 用途 |
-|-----|------|
-| `/liff` | LIFF 送信 UI + 2ステップウィザード |
-| `/about` | ランディング・料金・広告枠 |
+**作者の公式 LINE / 公開 Worker に第三者を乗せません。**  
+友だち枠の枯渇と個人設定の共有を避けるため、各利用者が **自分の Messaging API チャネル** を用意します。
+
+| 経路 | 用途 |
+|------|------|
+| `/` | 作者個人用の送信画面（`LINE_TO_ID`） |
+| `/about` | 説明。自分用セットアップへの案内 |
 | `/privacy` | プライバシーポリシー・利用規約 |
+| `setup-app/` | **第三者向けローカル Setup App**（推奨入口） |
 
-第三者公開時は `LIFF_ID`・Stripe シークレット・`0003_multi_tenant.sql` を適用してください。
+```bash
+cd setup-app
+npm start
+# → http://127.0.0.1:8788/ でウィザード
+```
 
-無料プラン制限（LIFF 認証ユーザー）: 月30通・到着パターン最大3つ。
+- LINE チャネルの **1ボタン自動作成は不可**（LINE の制約）
+- Setup App が Developers 手順・`.dev.vars` 保存・ローカル起動を案内
+- 詳細: [`setup-app/docs/self-host.md`](../setup-app/docs/self-host.md)
+
+`/liff`・Stripe・マルチテナント用コードはリポジトリに残っていますが、**一般公開の導線には使いません**。
+
+無料プラン制限（LIFF 認証ユーザー）は共有テナント案用の名残です。セルフホストでは各人のチャネル枠に従います。
 
 ## トラブルシュート
 
 - **401 on webhook**: `LINE_CHANNEL_SECRET` と LINE 側のチャネルシークレットの不一致
 - **ログが空**: D1 の `database_id` 未設定・マイグレーション未適用
-- **`npx wrangler` が動かない**: GitHub Actions 経由でデプロイ
+- **`npx wrangler` が動かない**: GitHub Actions 経由でデプロイ、または Setup App のエラー表示を確認
 
 ---
 
 ## 将来メモ
 
-個人利用だけで十分な場合は `LINE_*` シークレットのみで運用できます。LIFF / Stripe は設定しなければ経路は休眠します。
+個人利用だけで十分な場合は `LINE_*` シークレットのみで運用できます。  
+第三者には Setup App / セルフホストを案内し、作者 OA は共有しない方針です。

@@ -18,6 +18,17 @@ Google アカウントの切り替えに悩まず、**Git から `wrangler deplo
 
 **公開 URL（個人利用）**: https://line-notification-home.ymd-hude.workers.dev/
 
+### 第三者・自分用に動かしたい場合
+
+作者の公式 LINE には乗りません。リポジトリの Setup App で **自分の Messaging API チャネル** を用意してください。
+
+```bash
+cd setup-app
+npm start
+```
+
+詳細: [setup-app/README.md](setup-app/README.md) / [setup-app/docs/self-host.md](setup-app/docs/self-host.md)
+
 ## 従来の構成（Google Apps Script）
 
 既存の GAS 版は `src/Code.gs` と `src/index.html` のまま利用できます。

@@ -15,3 +15,8 @@ Thumbs.db
 workers/line-notification/node_modules/
 workers/line-notification/.wrangler/
 workers/line-notification/dist/
+workers/line-notification/.dev.vars
+
+# Setup App
+setup-app/node_modules/
+setup-app/data/

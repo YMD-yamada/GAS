@@ -4,7 +4,7 @@ export const ABOUT_HTML = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>おかえり連絡 - 家族への帰宅・夕飯連絡をLINEで</title>
-  <meta name="description" content="毎日の「何時に帰る」「夕飯どうする」をボタン一つで家族のLINEに送れる無料アプリ。仕事終了予定・今から帰る・予定ありに対応。" />
+  <meta name="description" content="毎日の「何時に帰る」「夕飯どうする」をボタン一つで家族のLINEに送れるアプリ。自分専用チャネルでセルフホストできます。" />
   <meta property="og:title" content="おかえり連絡" />
   <meta property="og:description" content="家族への帰宅・夕飯連絡をLINEでかんたん送信" />
   <meta property="og:type" content="website" />
@@ -13,16 +13,12 @@ export const ABOUT_HTML = `<!DOCTYPE html>
     body { background: linear-gradient(180deg, #f0f7ff 0%, #fff 40%); min-height: 100vh; }
     .hero { padding: 2.5rem 0 1.5rem; }
     .feature-icon { font-size: 1.75rem; }
-    .ad-slot {
-      min-height: 90px;
-      background: #f8f9fa;
-      border: 1px dashed #ced4da;
+    .note {
+      background: #fff8e8;
+      border-left: 4px solid #e0a800;
       border-radius: 0.5rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #6c757d;
-      font-size: 0.85rem;
+      padding: 0.85rem 1rem;
+      font-size: 0.92rem;
     }
   </style>
 </head>
@@ -33,9 +29,18 @@ export const ABOUT_HTML = `<!DOCTYPE html>
       毎日の「何時ごろ帰る」「夕飯どうする」を<br />ボタン一つで家族のLINEに送れます
     </p>
 
+    <div class="col-lg-8 mx-auto mb-4 note">
+      <strong>この公開URLは作者の個人用です。</strong>
+      他人の公式アカウントには乗せません（友だち枠・設定の共有を避けるため）。
+      ご自身で使う場合は、リポジトリの <code>setup-app</code> で<strong>自分の Messaging API チャネル</strong>を用意してください。
+      LINE チャネルの自動作成はできないため、Setup App が Developers の手順を案内します。
+    </div>
+
     <div class="d-grid gap-2 col-md-8 mx-auto mb-4">
-      <a href="/liff" class="btn btn-success btn-lg">LINEで使う（おすすめ）</a>
-      <a href="/" class="btn btn-outline-primary">ブラウザで使う</a>
+      <a href="/" class="btn btn-success btn-lg">送信画面を開く（この環境の利用者向け）</a>
+      <a href="https://github.com/YMD-yamada/GAS/tree/main/setup-app" class="btn btn-outline-primary" target="_blank" rel="noopener">
+        自分用にセットアップ（Setup App）
+      </a>
     </div>
 
     <div class="row g-3 col-lg-10 mx-auto mb-4">
@@ -68,53 +73,26 @@ export const ABOUT_HTML = `<!DOCTYPE html>
       </div>
     </div>
 
-  <div class="col-lg-8 mx-auto mb-4">
+    <div class="col-lg-8 mx-auto mb-4">
       <div class="card border-0 shadow-sm">
         <div class="card-body">
-          <h2 class="h6 fw-bold">料金</h2>
-          <ul class="small mb-3">
-            <li><strong>無料</strong> — 月30通まで、到着パターン3つまで</li>
-            <li><strong>プレミアム（月390円）</strong> — 送信無制限・パターン無制限・ログ保存・広告なし</li>
-          </ul>
-          <button type="button" class="btn btn-warning btn-sm" id="btnPremium">プレミアムに申し込む</button>
-          <p class="small text-muted mt-2 mb-0" id="premiumHint">LINEでログイン後にお申し込みいただけます</p>
+          <h2 class="h6 fw-bold">自分用に動かす流れ</h2>
+          <ol class="small mb-2 ps-3">
+            <li>リポジトリを取得し <code>cd setup-app && npm start</code></li>
+            <li>LINE Developers で自分の Messaging API チャネルを作成</li>
+            <li>トークンと送信先を貼り付け → ローカル起動</li>
+          </ol>
+          <p class="small text-muted mb-0">
+            詳細: リポジトリ内 <code>setup-app/docs/self-host.md</code>
+          </p>
         </div>
       </div>
     </div>
 
-    <div class="col-lg-8 mx-auto mb-4 ad-slot" id="adSlot">
-      <!-- AdSense: 審査通過後に script / data-ad-client を設定。無料ユーザー向け。送信画面には出さない -->
-      広告枠（プレミアムユーザーには表示しません）
-    </div>
-
-    <p class="text-center small text-muted mb-2">
-      初回は家族グループにボットを招待するだけ。技術的な設定は不要です。
-    </p>
     <p class="text-center small text-muted">
       <a href="/">アプリを開く</a> ·
-      <a href="/liff">LINEで開く</a> ·
       <a href="/privacy">プライバシー・利用規約</a>
     </p>
   </div>
-
-  <script>
-    document.getElementById('btnPremium').addEventListener('click', function () {
-      var token = sessionStorage.getItem('liff_id_token');
-      if (!token) {
-        window.location.href = '/liff?next=premium';
-        return;
-      }
-      fetch('/api/billing/checkout', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }
-      })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-          if (data.url) window.location.href = data.url;
-          else alert(data.error || '決済ページを開けませんでした');
-        })
-        .catch(function () { alert('エラーが発生しました'); });
-    });
-  </script>
 </body>
 </html>`;

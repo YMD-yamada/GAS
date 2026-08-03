@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>おかえり連絡 — セットアップ</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <p class="eyebrow">ローカル Setup App</p>
+      <h1>おかえり連絡</h1>
+      <p class="lead">自分専用の LINE チャネルで動かすための案内です。他人の公式アカウントには乗りません。</p>
+    </header>
+
+    <aside class="callout">
+      <strong>1ボタンで LINE アカウントは作れません。</strong>
+      Messaging API チャネルの作成は LINE Developers 上での本人操作が必須です。この App は「次に押す場所」と「貼り付けたあとの設定・起動」を自動化します。
+    </aside>
+
+    <nav class="steps" id="stepNav" aria-label="手順"></nav>
+
+    <main id="panels"></main>
+
+    <footer class="foot">
+      <p>秘密情報は <code>workers/line-notification/.dev.vars</code> にだけ保存されます（git 管理外）。</p>
+      <p><a href="https://developers.line.biz/console/" target="_blank" rel="noopener">LINE Developers</a>
+        · <a href="/docs/self-host.md" target="_blank" rel="noopener">詳細ドキュメント</a></p>
+    </footer>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

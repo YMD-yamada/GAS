@@ -1,0 +1,13 @@
+{
+  "name": "okaeri-setup-app",
+  "private": true,
+  "type": "module",
+  "description": "Local guided setup for self-hosted おかえり連絡 (own LINE channel)",
+  "scripts": {
+    "start": "node server.mjs",
+    "setup": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
