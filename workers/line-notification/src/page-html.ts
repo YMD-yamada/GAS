@@ -8,7 +8,20 @@ const SCHEDULE_TIMES = [
   '22:00', '22:30', '23:00', '23:30', '翌日 00:00', '翌日 00:30', '翌日 01:00'
 ];
 
-export const PAGE_HTML = `<!DOCTYPE html>
+/** 本番送信画面 / お試しデモ 共通HTML */
+export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
+  const demo = !!opts.demo;
+  const title = demo ? 'おかえり連絡（お試し）' : 'おかえり連絡';
+  const demoBanner = demo
+    ? `<div class="demo-banner" role="status">お試しです。ボタンを押しても<strong>実際のLINEには送りません</strong>。使い方のイメージをつかんでください。</div>`
+    : '';
+  const footer = demo
+    ? `<p class="footer-links"><a href="/share">紹介に戻る</a> · <a href="/settings">時間の変え方</a></p>
+    <p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">気に入ったら、紹介ページから自分用の始め方を見てください</p>`
+    : `<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>`;
+  const sendLabel = demo ? '送信イメージを確認' : 'LINEに送る';
+
+  return `<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
@@ -16,12 +29,26 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <meta name="theme-color" content="#198754" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="/manifest.json" />
-  <title>おかえり連絡</title>
+  <title>${title}</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-  <style>${UI_STYLES}</style>
+  <style>
+    ${UI_STYLES}
+    .demo-banner {
+      margin: 0 0 0.85rem;
+      padding: 0.7rem 0.85rem;
+      border-radius: 0.75rem;
+      background: #fff6e5;
+      border: 1px solid #f0d48a;
+      color: #6b4e00;
+      font-size: 0.86rem;
+      line-height: 1.45;
+      text-align: center;
+    }
+  </style>
 </head>
 <body>
   <div class="app-shell">
+    ${demoBanner}
     <h1 class="app-title">おかえり連絡</h1>
     <p class="app-sub">家族に伝えるのは3つだけ<br />題名・到着・夕飯</p>
 
@@ -32,7 +59,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
 
     <section class="section" id="titleSection" aria-labelledby="titleLabel">
       <p class="section-label" id="titleLabel"><span class="step-num">1</span>題名（どう帰る？）</p>
-      <p class="section-hint">メッセージの1行目になります。似た選択はここにまとめています</p>
+      <p class="section-hint">メッセージの1行目になります</p>
 
       <p class="chip-group-label">いつもの帰り方</p>
       <div class="chip-grid five" role="group" aria-label="いつもの帰り方">
@@ -84,13 +111,12 @@ export const PAGE_HTML = `<!DOCTYPE html>
       </div>
     </section>
 
-    <p class="footer-links"><a href="/about">このアプリについて</a> · <a href="/settings">時間をカスタム</a> · <a href="/share">友人に紹介</a> · <a href="/privacy">プライバシー</a></p>
-    <p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">自分用にセットアップする場合はリポジトリの setup-app を使います（共有OAには乗せません）</p>
+    ${footer}
   </div>
 
   <div class="send-bar">
     <div class="app-shell" style="padding-top:0;padding-bottom:0">
-      <button type="button" class="btn btn-send w-100" id="btnSend">LINEに送る</button>
+      <button type="button" class="btn btn-send w-100" id="btnSend">${sendLabel}</button>
     </div>
   </div>
 
@@ -107,6 +133,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
   <script>
     ${CLIENT_SCRIPT}
 
+    var IS_DEMO = ${demo ? 'true' : 'false'};
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
     var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
     var patterns = [];
@@ -126,7 +153,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
     var modeChips = document.querySelectorAll('[data-mode]');
     var toastEl = document.getElementById('toast');
     var toastBody = document.getElementById('toastBody');
-    var toast = toastEl ? new bootstrap.Toast(toastEl, { delay: 2200 }) : null;
+    var toast = toastEl ? new bootstrap.Toast(toastEl, { delay: 2600 }) : null;
 
     function showToast(msg, ok) {
       if (!toast) { alert(msg); return; }
@@ -136,24 +163,14 @@ export const PAGE_HTML = `<!DOCTYPE html>
       toast.show();
     }
 
-    function hasSchedule() {
-      return selectedMode === 'schedule';
-    }
+    function hasSchedule() { return selectedMode === 'schedule'; }
+    function situationKeyForApi() { return hasSchedule() ? 'none' : selectedMode; }
 
-    function situationKeyForApi() {
-      return hasSchedule() ? 'none' : selectedMode;
-    }
-
-    /** 端末の Asia/Tokyo 現在時刻（分） */
     function nowMinutesJst() {
       var parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Tokyo',
-        hour: 'numeric',
-        minute: 'numeric',
-        hour12: false
+        timeZone: 'Asia/Tokyo', hour: 'numeric', minute: 'numeric', hour12: false
       }).formatToParts(new Date());
-      var h = 0;
-      var m = 0;
+      var h = 0, m = 0;
       for (var i = 0; i < parts.length; i++) {
         if (parts[i].type === 'hour') h = parseInt(parts[i].value, 10);
         if (parts[i].type === 'minute') m = parseInt(parts[i].value, 10);
@@ -164,29 +181,25 @@ export const PAGE_HTML = `<!DOCTYPE html>
 
     function parseClockMinutes(text) {
       var s = String(text || '');
-      var m = s.match(/(\d{1,2}):(\d{2})/);
+      var m = s.match(/(\\d{1,2}):(\\d{2})/);
       if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
-      m = s.match(/(\d{1,2})時半/);
+      m = s.match(/(\\d{1,2})時半/);
       if (m) return parseInt(m[1], 10) * 60 + 30;
-      m = s.match(/(\d{1,2})時/);
+      m = s.match(/(\\d{1,2})時/);
       if (m) return parseInt(m[1], 10) * 60;
       return null;
     }
 
-    /** いま以降に着く最短の到着チップを選ぶ */
     function defaultPatternIndex() {
       if (!patterns.length) return 0;
       var now = nowMinutesJst();
-      var best = patterns.length - 1;
       for (var i = 0; i < patterns.length; i++) {
         var mins = parseClockMinutes(patterns[i].arrival);
-        if (mins == null) continue;
-        if (mins > now) return i;
+        if (mins != null && mins > now) return i;
       }
-      return best;
+      return patterns.length - 1;
     }
 
-    /** いまから約30分以上先の時刻チップを選ぶ */
     function defaultScheduleTime() {
       var now = nowMinutesJst();
       var threshold = now + 30;
@@ -197,8 +210,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
           continue;
         }
         var mins = parseClockMinutes(t);
-        if (mins == null) continue;
-        if (mins >= threshold) return t;
+        if (mins != null && mins >= threshold) return t;
       }
       for (var j = 0; j < SCHEDULE_TIMES.length; j++) {
         if (String(SCHEDULE_TIMES[j]).indexOf('翌日') === 0) return SCHEDULE_TIMES[j];
@@ -231,7 +243,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'chip';
-        btn.setAttribute('data-index', String(i));
         btn.textContent = p.arrival;
         btn.addEventListener('click', function () { setPattern(i); });
         patternGroup.appendChild(btn);
@@ -255,7 +266,6 @@ export const PAGE_HTML = `<!DOCTYPE html>
       selectedIndex = index;
       patternGroup.querySelectorAll('.chip').forEach(function (btn, i) {
         btn.classList.toggle('active', i === index);
-        btn.setAttribute('aria-pressed', i === index ? 'true' : 'false');
       });
       updatePreview();
     }
@@ -264,9 +274,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
       selectedScheduleTime = t || '';
       scheduleTime.value = selectedScheduleTime;
       scheduleTimeGroup.querySelectorAll('.chip').forEach(function (btn) {
-        var on = btn.getAttribute('data-time') === selectedScheduleTime;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.classList.toggle('active', btn.getAttribute('data-time') === selectedScheduleTime);
       });
       updatePreview();
     }
@@ -274,9 +282,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
     function setMode(mode) {
       selectedMode = mode || 'none';
       modeChips.forEach(function (btn) {
-        var on = btn.getAttribute('data-mode') === selectedMode;
-        btn.classList.toggle('active', on);
-        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === selectedMode);
       });
       syncLayout();
       if (hasSchedule()) {
@@ -294,7 +300,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
       scheduleTimeGroup.classList.toggle('d-none', !show);
       arrTitle.textContent = show ? '予定のあと、家に着く時間' : '家に着く時間';
       arrHint.textContent = show
-        ? '予定が終わったあとの到着です（メッセージ2行目）'
+        ? '予定が終わったあとの到着です'
         : 'メッセージの2行目になります';
     }
 
@@ -317,15 +323,12 @@ export const PAGE_HTML = `<!DOCTYPE html>
       });
       preview.textContent = text;
       preview.classList.toggle('empty', !text);
-      btnSend.textContent = getSendButtonLabel();
+      btnSend.textContent = IS_DEMO ? '送信イメージを確認' : getSendButtonLabel();
     }
 
     modeChips.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        setMode(btn.getAttribute('data-mode'));
-      });
+      btn.addEventListener('click', function () { setMode(btn.getAttribute('data-mode')); });
     });
-
     document.querySelectorAll('input[name="dinner"]').forEach(function (el) {
       el.addEventListener('change', updatePreview);
     });
@@ -365,10 +368,15 @@ export const PAGE_HTML = `<!DOCTYPE html>
           return;
         }
       }
+
+      if (IS_DEMO) {
+        showToast('このような文面が家族のLINEに届きます（お試しのため未送信）', true);
+        return;
+      }
+
       btnSend.disabled = true;
       var prevLabel = btnSend.textContent;
       btnSend.textContent = '送信中...';
-
       fetch('/api/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -401,3 +409,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
   </script>
 </body>
 </html>`;
+}
+
+export const PAGE_HTML = buildSendPageHtml({ demo: false });
+export const DEMO_HTML = buildSendPageHtml({ demo: true });

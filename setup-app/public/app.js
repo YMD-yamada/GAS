@@ -54,35 +54,40 @@ function renderIntro() {
   panels.innerHTML = panelShell(
     '自分専用インスタンスを作る',
     `
-    <p>この Setup App は、<strong>あなた自身の Messaging API チャネル</strong>とローカル（または自分の Cloudflare）で「おかえり連絡」を動かします。</p>
+    <p>この案内は、<strong>あなた専用</strong>の「おかえり連絡」を作るためのものです。</p>
     <ul class="checklist">
-      <li>他人の公式 LINE には乗りません（友だち枠・設定の共有なし）</li>
-      <li>LINE アカウント／チャネルの<strong>自動作成はできません</strong>（LINE の制約）</li>
-      <li>画面の指示どおり Developers で作成し、トークンを貼るだけです</li>
+      <li>他人の公式 LINE には乗りません</li>
+      <li>むずかしい言葉はできるだけ使いません。画面の「次へ」に従ってください</li>
+      <li>LINE の箱（チャネル）だけは、公式サイトでの作成が必要です（自動作成はできません）</li>
+      <li>不安なら、詳しい人にこの画面を見せてください</li>
     </ul>
     <div class="actions">
       <button type="button" class="btn btn-primary" id="btnNext">はじめる</button>
-      <button type="button" class="btn btn-ghost" id="btnDocs">詳細ドキュメント</button>
+      <button type="button" class="btn btn-secondary" id="btnDemo">先にお試し画面を見る</button>
+      <button type="button" class="btn btn-ghost" id="btnDocs">くわしい説明</button>
     </div>`
   );
   document.getElementById('btnNext').onclick = () => go('channel');
+  document.getElementById('btnDemo').onclick = () =>
+    openUrl('https://line-notification-home.ymd-hude.workers.dev/demo');
   document.getElementById('btnDocs').onclick = () => openUrl('/docs/self-host.md');
 }
 
 function renderChannel() {
   panels.innerHTML = panelShell(
-    'Messaging API チャネルを作成',
+    '自分用のLINEの箱を作る',
     `
-    <p>LINE Developers で<strong>新しい</strong>チャネルを作ります（既存の他人の OA は使いません）。</p>
+    <p>家族にメッセージを送るための<strong>あなた専用の箱</strong>を、LINEの公式サイトで作ります。</p>
     <ol class="checklist">
-      <li>LINE Developers にログインする</li>
-      <li>プロバイダーを選ぶ（なければ作成）</li>
-      <li>「Messaging API」チャネルを新規作成</li>
-      <li>チャネル名は「おかえり連絡」など分かりやすい名前でOK</li>
+      <li>下のボタンで公式サイトを開く</li>
+      <li>ログインする</li>
+      <li>「Messaging API」という種類の箱（チャネル）を新しく作る</li>
+      <li>名前は「おかえり連絡」などでOK</li>
     </ol>
+    <p class="hint">ここだけはLINEの画面操作が必要です。わからないところはスクショを撮って詳しい人に聞いてください。</p>
     <div class="actions">
-      <button type="button" class="btn btn-secondary" id="btnOpenDev">LINE Developers を開く</button>
-      <button type="button" class="btn btn-primary" id="btnNext">作成した → 次へ</button>
+      <button type="button" class="btn btn-secondary" id="btnOpenDev">公式サイトを開く</button>
+      <button type="button" class="btn btn-primary" id="btnNext">作った → 次へ</button>
       <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
     </div>`
   );

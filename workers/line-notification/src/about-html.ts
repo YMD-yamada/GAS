@@ -4,21 +4,14 @@ export const ABOUT_HTML = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>おかえり連絡 - 家族への帰宅・夕飯連絡をLINEで</title>
-  <meta name="description" content="毎日の「何時に帰る」「夕飯どうする」をボタン一つで家族のLINEに送れるアプリ。自分専用チャネルでセルフホストできます。" />
-  <meta property="og:title" content="おかえり連絡" />
-  <meta property="og:description" content="家族への帰宅・夕飯連絡をLINEでかんたん送信" />
-  <meta property="og:type" content="website" />
+  <meta name="description" content="毎日の「何時に帰る」「夕飯どうする」をボタン一つで家族のLINEに送れるアプリ。" />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <style>
     body { background: linear-gradient(180deg, #f0f7ff 0%, #fff 40%); min-height: 100vh; }
     .hero { padding: 2.5rem 0 1.5rem; }
-    .feature-icon { font-size: 1.75rem; }
     .note {
-      background: #fff8e8;
-      border-left: 4px solid #e0a800;
-      border-radius: 0.5rem;
-      padding: 0.85rem 1rem;
-      font-size: 0.92rem;
+      background: #fff8e8; border-left: 4px solid #e0a800; border-radius: 0.5rem;
+      padding: 0.85rem 1rem; font-size: 0.92rem;
     }
   </style>
 </head>
@@ -30,52 +23,21 @@ export const ABOUT_HTML = `<!DOCTYPE html>
     </p>
 
     <div class="col-lg-8 mx-auto mb-4 note">
-      <strong>この公開URLは作者の個人用です。</strong>
-      他人の公式アカウントには乗せません。
-      友人・家族に紹介するときは <a href="/share">紹介ページ</a> を共有してください。
-      各自が Setup App で自分のチャネルを用意し、到着時間も自分用にカスタムできます。
+      友人に紹介するときは <a href="/share">紹介ページ</a> を共有してください。
+      専門用語は控えめにしてあり、<a href="/demo">お試し画面</a>で完成イメージを触れます。
     </div>
 
     <div class="d-grid gap-2 col-md-8 mx-auto mb-4">
-      <a href="/share" class="btn btn-success btn-lg">友人に紹介する（LP）</a>
-      <a href="/" class="btn btn-outline-primary">送信画面を開く（この環境の利用者向け）</a>
-      <a href="/settings" class="btn btn-outline-secondary">到着パターンをカスタム</a>
-    </div>
-
-    <div class="row g-3 col-lg-10 mx-auto mb-4">
-      <div class="col-md-4">
-        <div class="card h-100 border-0 shadow-sm">
-          <div class="card-body text-center">
-            <div class="feature-icon mb-2">📢</div>
-            <h2 class="h6 fw-bold">題名で状態が分かる</h2>
-            <p class="small text-muted mb-0">そのまま帰る／残業／飲み会などを1行目で伝えます</p>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card h-100 border-0 shadow-sm">
-          <div class="card-body text-center">
-            <div class="feature-icon mb-2">🕒</div>
-            <h2 class="h6 fw-bold">到着の目安</h2>
-            <p class="small text-muted mb-0">何時ごろ家に着くかをボタンで選べます</p>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-4">
-        <div class="card h-100 border-0 shadow-sm">
-          <div class="card-body text-center">
-            <div class="feature-icon mb-2">🍚</div>
-            <h2 class="h6 fw-bold">夕飯の連絡</h2>
-            <p class="small text-muted mb-0">家で食べる／いらない（外で食べる）をまとめて送信</p>
-          </div>
-        </div>
-      </div>
+      <a href="/demo" class="btn btn-success btn-lg">お試し（送信されません）</a>
+      <a href="/share" class="btn btn-outline-primary">友人向けの紹介ページ</a>
+      <a href="/" class="btn btn-outline-secondary">本番の送信画面</a>
+      <a href="/settings" class="btn btn-outline-secondary">時間の変え方</a>
     </div>
 
     <p class="text-center small text-muted">
-      <a href="/share">紹介ページ</a> ·
-      <a href="/">アプリを開く</a> ·
-      <a href="/privacy">プライバシー・利用規約</a>
+      <a href="/share">紹介</a> ·
+      <a href="/demo">お試し</a> ·
+      <a href="/privacy">プライバシー</a>
     </p>
   </div>
 </body>

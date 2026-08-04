@@ -3,13 +3,27 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>到着パターンの設定 — おかえり連絡</title>
+  <title>時間の変え方 — おかえり連絡</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <style>
     body { background: #f5f8f6; color: #14201a; }
     .shell { max-width: 640px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
     h1 { font-size: 1.35rem; font-weight: 800; margin: 0 0 0.35rem; }
-    .sub { color: #5b6b63; font-size: 0.92rem; margin-bottom: 1rem; }
+    .sub { color: #5b6b63; font-size: 0.92rem; margin-bottom: 1rem; line-height: 1.5; }
+    .cover {
+      background: #fff;
+      border: 1px solid #d7e0db;
+      border-radius: 0.9rem;
+      padding: 0.9rem 1rem;
+      margin-bottom: 1rem;
+      font-size: 0.92rem;
+      line-height: 1.55;
+    }
+    .cover h2 { font-size: 0.95rem; font-weight: 800; margin: 0 0 0.4rem; }
+    .cover ul { margin: 0; padding-left: 1.1rem; color: #5b6b63; }
+    .cover li { margin: 0.25rem 0; }
+    .yes { color: #1a7f4b; font-weight: 700; }
+    .no { color: #6b7280; }
     .row-item {
       display: grid; grid-template-columns: 1fr 1fr auto;
       gap: 0.45rem; margin-bottom: 0.45rem; align-items: center;
@@ -22,23 +36,46 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     .msg { min-height: 1.4rem; font-size: 0.88rem; margin-top: 0.6rem; }
     .msg.ok { color: #1a7f4b; }
     .msg.err { color: #a11f2c; }
+    .hint { font-size: 0.82rem; color: #6b7280; margin: 0.2rem 0 0.7rem; }
   </style>
 </head>
 <body>
   <div class="shell">
-    <h1>到着パターンの設定</h1>
-    <p class="sub">送信画面の「家に着く時間」チップを、自分の生活リズムに合わせて変更できます（最大12件）。</p>
+    <h1>時間の変え方</h1>
+    <p class="sub">「家に着く時間」のボタンだけ、ここで自分用に直せます。むずかしい言葉は使いません。</p>
 
-    <p class="small fw-semibold mb-1">プリセット</p>
+    <div class="cover">
+      <h2>この画面で変えられること</h2>
+      <ul>
+        <li><span class="yes">できる</span> … 到着時間ボタン（例: 19:00前 → 18:30前）</li>
+        <li><span class="yes">できる</span> … ボタンのメモ名（例: 18時終了）</li>
+        <li><span class="yes">できる</span> … よくある型（定時／残業多め／シフト）を一括で入れる</li>
+      </ul>
+    </div>
+    <div class="cover">
+      <h2>ここで変えなくてよいこと（送るときに選ぶ）</h2>
+      <ul>
+        <li><span class="no">その都度</span> … そのまま帰る／残業／飲み会などの題名</li>
+        <li><span class="no">その都度</span> … 夕飯（家で食べる／いらない）</li>
+        <li><span class="no">その都度</span> … 予定の内容（買い物・病院など）</li>
+      </ul>
+      <p style="margin:0.55rem 0 0;color:#5b6b63">つまり「毎日ちがうもの」は送信画面、「毎日使う時間の候補」だけここ、です。</p>
+    </div>
+
+    <p class="small fw-semibold mb-1">かんたんセット（お好みの型）</p>
     <div class="preset" id="presets"></div>
+    <p class="hint">押すとその型の時間が入ります。あとから1つずつ直せます。</p>
 
-    <p class="small fw-semibold mb-1">パターン一覧（左: メモ、右: 到着の表示）</p>
+    <p class="small fw-semibold mb-1">時間ボタンの一覧</p>
+    <p class="hint">左＝自分用のメモ　右＝家族に見える到着の文言</p>
     <div id="list"></div>
     <button type="button" class="btn btn-outline-secondary btn-sm mt-1" id="btnAdd">行を追加</button>
 
     <div class="d-grid gap-2 mt-3">
       <button type="button" class="btn btn-success" id="btnSave">保存する</button>
-      <a class="btn btn-outline-primary" href="/">送信画面に戻る</a>
+      <a class="btn btn-outline-primary" href="/demo">お試し画面で確認</a>
+      <a class="btn btn-outline-secondary" href="/">本番の送信画面へ</a>
+      <a class="btn btn-link" href="/share">紹介ページへ</a>
     </div>
     <p class="msg" id="msg"></p>
   </div>
@@ -119,7 +156,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
                     return { label: p.label, arrival: p.arrival };
                   });
                   renderList();
-                  setMsg('プリセット「' + pr.label + '」を適用しました', true);
+                  setMsg(pr.label + ' を入れました。必要なら下で直して保存してください。', true);
                 })
                 .catch(function (e) { setMsg(String(e.message || e), false); });
             });
@@ -149,7 +186,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
             return { label: p.label, arrival: p.arrival };
           });
           renderList();
-          setMsg('保存しました。送信画面に反映されます。', true);
+          setMsg('保存しました。お試し画面や送信画面に反映されます。', true);
         })
         .catch(function (e) { setMsg(String(e.message || e), false); });
     });

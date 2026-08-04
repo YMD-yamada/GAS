@@ -15,7 +15,7 @@ import {
   type MessageMode
 } from './message-builder';
 import { ABOUT_HTML } from './about-html';
-import { PAGE_HTML } from './page-html';
+import { DEMO_HTML, PAGE_HTML } from './page-html';
 import { PRIVACY_HTML } from './privacy-html';
 import { SETTINGS_HTML } from './settings-html';
 import { SHARE_HTML } from './share-html';
@@ -71,6 +71,9 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/') {
       return htmlResponse(PAGE_HTML);
+    }
+    if (request.method === 'GET' && url.pathname === '/demo') {
+      return htmlResponse(DEMO_HTML);
     }
     if (request.method === 'GET' && url.pathname === '/about') {
       return htmlResponse(ABOUT_HTML);
