@@ -96,7 +96,9 @@ Webhook URL: `https://line-notification-home.ymd-hude.workers.dev/webhook` が�
 | 経路 | 用途 |
 |------|------|
 | `/` | 作者個人用の送信画面（`LINE_TO_ID`） |
-| `/about` | 説明。自分用セットアップへの案内 |
+| `/share` | **友人向け紹介 LP**（Setup App・カスタムの説明） |
+| `/settings` | 到着パターンのカスタム（個人インスタンス） |
+| `/about` | 説明・案内 |
 | `/privacy` | プライバシーポリシー・利用規約 |
 | `setup-app/` | **第三者向けローカル Setup App**（推奨入口） |
 

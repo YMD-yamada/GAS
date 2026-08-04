@@ -3,8 +3,9 @@ const STEPS = [
   { id: 'channel', label: '2. チャネル作成' },
   { id: 'tokens', label: '3. トークン' },
   { id: 'destination', label: '4. 送信先' },
-  { id: 'launch', label: '5. 起動' },
-  { id: 'done', label: '6. 完了' }
+  { id: 'patterns', label: '5. 時間カスタム' },
+  { id: 'launch', label: '6. 起動' },
+  { id: 'done', label: '7. 完了' }
 ];
 
 let state = {
@@ -193,8 +194,28 @@ function renderDestination() {
       return;
     }
     state.config = data.config;
-    go('launch');
+    go('patterns');
   };
+}
+
+function renderPatterns() {
+  panels.innerHTML = panelShell(
+    '到着時間を自分用にする（任意）',
+    `
+    <p>デフォルトのままでも使えます。あとからアプリの <code>/settings</code> でも変更できます。</p>
+    <ul class="checklist">
+      <li>プリセット: 定時 / 残業多め / シフト制</li>
+      <li>1行ずつ「メモ」と「到着の表示文言」を編集</li>
+      <li>例: 「17:00終了」「18:30前」</li>
+    </ul>
+    <p class="hint">ここでは案内のみです。Worker 起動後に <code>http://127.0.0.1:8787/settings</code> を開いて保存してください（D1 マイグレーション 0003 が必要）。</p>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btnNext">次へ（起動）</button>
+      <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
+    </div>`
+  );
+  document.getElementById('btnNext').onclick = () => go('launch');
+  document.getElementById('btnBack').onclick = () => go('destination');
 }
 
 function renderLaunch() {
@@ -247,8 +268,9 @@ function renderDone() {
     <div class="codebox">${escapeHtml(url)}</div>
     <ul class="checklist">
       <li>PC のブラウザで上記 URL を開く</li>
+      <li>到着時間のカスタムは <code>/settings</code></li>
       <li>スマホからは同一 Wi-Fi の場合、表示された LAN URL（あれば）を使う</li>
-      <li>送信画面は既存アプリと同じ（題名・到着・夕飯）</li>
+      <li>友人への紹介は起動後の <code>/share</code> を共有</li>
       <li>クラウド常時公開したい場合は、自分の Cloudflare にデプロイ（詳細ドキュメント参照）</li>
     </ul>
     <div class="actions">
@@ -287,6 +309,7 @@ function render() {
     channel: renderChannel,
     tokens: renderTokens,
     destination: renderDestination,
+    patterns: renderPatterns,
     launch: renderLaunch,
     done: renderDone
   };

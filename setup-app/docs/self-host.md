@@ -31,10 +31,24 @@ npm start
    2. [LINE Developers](https://developers.line.biz/console/) で **自分の** Messaging API チャネルを作成
    3. Channel access token / Channel secret を貼り付け → `.dev.vars` 保存
    4. 送信先 `LINE_TO_ID`（家族グループの `groupId` または自分の `userId`）
-   5. マイグレーション → ローカル起動
-   6. `http://127.0.0.1:8787/` で送信 UI
+   5. 到着時間のカスタム案内（起動後 `/settings`）
+   6. マイグレーション → ローカル起動
+   7. `http://127.0.0.1:8787/` で送信 UI
 
 秘密情報の保存先: `workers/line-notification/.dev.vars`（git 管理外）
+
+## 到着時間・内容のカスタム
+
+起動後に **`/settings`** を開きます。
+
+- プリセット（定時／残業多め／シフト）を選ぶ
+- または「メモ」と「到着の表示」を手編集して保存（最大12件）
+- 送信画面のチップにすぐ反映されます
+- データは **あなたの D1（そのインスタンス）だけ** に保存
+
+予定の内容（買い物・病院など）は送信のたびに入力する自由記述です。
+
+紹介用 LP（友人に渡すURL）: 起動後の **`/share`**（作者公開環境なら `https://line-notification-home.ymd-hude.workers.dev/share`）
 
 ## 送信先 ID の取り方 {#destination}
 

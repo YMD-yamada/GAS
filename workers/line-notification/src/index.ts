@@ -5,6 +5,7 @@ import {
   DINNER_LABELS,
   FREE_MONTHLY_SEND_LIMIT,
   FREE_PATTERN_LIMIT,
+  PATTERN_PRESETS,
   PATTERNS,
   SITUATION_TITLES,
   buildCenteredFlexMessage,
@@ -16,16 +17,21 @@ import {
 import { ABOUT_HTML } from './about-html';
 import { PAGE_HTML } from './page-html';
 import { PRIVACY_HTML } from './privacy-html';
+import { SETTINGS_HTML } from './settings-html';
+import { SHARE_HTML } from './share-html';
 import {
+  PERSONAL_OWNER_ID,
   applyPatternPreset,
   ensureDefaultPatterns,
   getDestinations,
   getMonthlySendCount,
+  getPersonalPatterns,
   getPrimaryDestination,
   getTimePatterns,
   getUser,
   incrementMonthlySendCount,
   limitPatternsForPlan,
+  replacePersonalPatterns,
   setUserPlan,
   upsertPrimaryGroupDestination,
   upsertUser
@@ -69,6 +75,12 @@ export default {
     if (request.method === 'GET' && url.pathname === '/about') {
       return htmlResponse(ABOUT_HTML);
     }
+    if (request.method === 'GET' && url.pathname === '/share') {
+      return htmlResponse(SHARE_HTML);
+    }
+    if (request.method === 'GET' && url.pathname === '/settings') {
+      return htmlResponse(SETTINGS_HTML);
+    }
     if (request.method === 'GET' && url.pathname === '/privacy') {
       return htmlResponse(PRIVACY_HTML);
     }
@@ -89,6 +101,12 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/api/patterns') {
       return handleGetPatterns(request, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/api/personal/patterns') {
+      return handleGetPersonalPatterns(env);
+    }
+    if (request.method === 'PUT' && url.pathname === '/api/personal/patterns') {
+      return handlePutPersonalPatterns(request, env);
     }
     if (request.method === 'POST' && url.pathname === '/api/auth/liff') {
       return handleLiffAuth(request, env);
@@ -126,10 +144,71 @@ async function handleGetPatterns(request: Request, env: Env): Promise<Response> 
       patternLimit: u?.plan === 'premium' ? null : FREE_PATTERN_LIMIT
     });
   }
+  const patterns = await getPersonalPatterns(env.DB);
   return jsonResponse({
-    patterns: PATTERNS.map((p) => ({ label: p.label, arrival: p.arrival, id: p.id })),
-    patternLimit: null
+    patterns,
+    patternLimit: null,
+    editable: true,
+    settingsPath: '/settings'
   });
+}
+
+async function handleGetPersonalPatterns(env: Env): Promise<Response> {
+  const patterns = await getPersonalPatterns(env.DB);
+  return jsonResponse({
+    ok: true,
+    patterns,
+    presets: Object.keys(PATTERN_PRESETS).map((key) => ({
+      key,
+      label: PATTERN_PRESETS[key].label
+    }))
+  });
+}
+
+async function handlePutPersonalPatterns(request: Request, env: Env): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+
+  try {
+    if (typeof body.preset === 'string' && body.preset) {
+      await applyPatternPreset(env.DB, PERSONAL_OWNER_ID, body.preset);
+      // applyPatternPreset uses free-style insert; re-read
+      const patterns = await getPersonalPatterns(env.DB);
+      return jsonResponse({ ok: true, patterns });
+    }
+
+    const list = Array.isArray(body.patterns) ? body.patterns : [];
+    const normalized = list.map((item) => {
+      const row = item as { label?: string; arrival?: string };
+      return { label: String(row.label ?? ''), arrival: String(row.arrival ?? '') };
+    });
+    const patterns = await replacePersonalPatterns(env.DB, normalized);
+    return jsonResponse({
+      ok: true,
+      patterns: patterns.map((r) => ({
+        id: String(r.id),
+        label: r.label,
+        arrival: r.arrival_text
+      }))
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('no such table') || msg.includes('time_patterns')) {
+      return jsonResponse(
+        {
+          ok: false,
+          error:
+            'パターン保存用テーブルがありません。D1 マイグレーション（0003）を適用してください。'
+        },
+        500
+      );
+    }
+    return jsonResponse({ ok: false, error: msg }, 400);
+  }
 }
 
 async function handleLiffAuth(request: Request, env: Env): Promise<Response> {
@@ -223,12 +302,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
 
   const authUser = await resolveUser(request, env);
   let toId = env.LINE_TO_ID;
-  let patterns: { id: string; label: string; arrival: string; index: number }[] = PATTERNS.map((p, i) => ({
-    id: p.id,
-    label: p.label,
-    arrival: p.arrival,
-    index: i
-  }));
+  let patterns: { id: string; label: string; arrival: string; index: number }[] = [];
   let lineUserId: string | null = null;
   let userPlan = 'free';
 
@@ -262,6 +336,14 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
         );
       }
     }
+  } else {
+    const personal = await getPersonalPatterns(env.DB);
+    patterns = personal.map((p, i) => ({
+      id: p.id,
+      label: p.label,
+      arrival: p.arrival,
+      index: i
+    }));
   }
 
   if (!toId) {

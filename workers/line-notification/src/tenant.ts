@@ -1,5 +1,8 @@
 import { FREE_PATTERN_LIMIT, PATTERN_PRESETS, PATTERNS } from './message-builder';
 
+/** 個人運用（LINE_TO_ID）用のパターン所有者キー */
+export const PERSONAL_OWNER_ID = '__personal__';
+
 export type UserRow = {
   line_user_id: string;
   display_name: string | null;
@@ -153,6 +156,56 @@ export async function ensureDefaultPatterns(
       .run();
   }
   return limitPatternsForPlan(await getTimePatterns(db, lineUserId), plan);
+}
+
+/** 個人インスタンス向け: D1 のパターンを全置換（最大12件） */
+export async function replacePersonalPatterns(
+  db: D1Database,
+  patterns: { label: string; arrival: string }[]
+): Promise<TimePatternRow[]> {
+  const cleaned = patterns
+    .map((p) => ({
+      label: String(p.label || '').trim().slice(0, 40),
+      arrival: String(p.arrival || '').trim().slice(0, 40)
+    }))
+    .filter((p) => p.label && p.arrival)
+    .slice(0, 12);
+
+  if (!cleaned.length) {
+    throw new Error('パターンを1件以上入力してください。');
+  }
+
+  await db.prepare('DELETE FROM time_patterns WHERE user_line_id = ?').bind(PERSONAL_OWNER_ID).run();
+  for (let i = 0; i < cleaned.length; i++) {
+    const p = cleaned[i];
+    await db
+      .prepare(
+        `INSERT INTO time_patterns (user_line_id, sort_order, label, arrival_text)
+         VALUES (?, ?, ?, ?)`
+      )
+      .bind(PERSONAL_OWNER_ID, i, p.label, p.arrival)
+      .run();
+  }
+  return getTimePatterns(db, PERSONAL_OWNER_ID);
+}
+
+/** 個人運用の到着パターン。テーブル未作成時は内蔵デフォルト */
+export async function getPersonalPatterns(db: D1Database): Promise<
+  { id: string; label: string; arrival: string }[]
+> {
+  try {
+    const rows = await ensureDefaultPatterns(db, PERSONAL_OWNER_ID, 'premium');
+    if (rows.length) {
+      return rows.map((r) => ({
+        id: String(r.id),
+        label: r.label,
+        arrival: r.arrival_text
+      }));
+    }
+  } catch {
+    // 0003 未適用など
+  }
+  return PATTERNS.map((p) => ({ id: p.id, label: p.label, arrival: p.arrival }));
 }
 
 export function limitPatternsForPlan(

@@ -84,7 +84,7 @@ export const PAGE_HTML = `<!DOCTYPE html>
       </div>
     </section>
 
-    <p class="footer-links"><a href="/about">このアプリについて</a> · <a href="/privacy">プライバシー</a></p>
+    <p class="footer-links"><a href="/about">このアプリについて</a> · <a href="/settings">時間をカスタム</a> · <a href="/share">友人に紹介</a> · <a href="/privacy">プライバシー</a></p>
     <p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">自分用にセットアップする場合はリポジトリの setup-app を使います（共有OAには乗せません）</p>
   </div>
 
