@@ -37,18 +37,25 @@ npm start
 
 秘密情報の保存先: `workers/line-notification/.dev.vars`（git 管理外）
 
-## 到着時間・内容のカスタム
+## 到着時間・内容・見た目のカスタム
 
-起動後に **`/settings`** を開きます。
+### 到着時間 — `/settings`
 
-- プリセット（定時／残業多め／シフト）を選ぶ
-- または「メモ」と「到着の表示」を手編集して保存（最大12件）
-- 送信画面のチップにすぐ反映されます
-- データは **あなたの D1（そのインスタンス）だけ** に保存
+- プリセット（定時寄り／残業多め／**遅め全部**／シフト）
+- 「メモ」と「到着の表示」を手編集（最大12件）
+- 遅め・翌日の枠あり
 
-予定の内容（買い物・病院など）は送信のたびに入力する自由記述です。
+### 通知の見た目 — 送信画面の「4」
 
-紹介用 LP（友人に渡すURL）: 起動後の **`/share`**（作者公開環境なら `https://line-notification-home.ymd-hude.workers.dev/share`）
+- **ランダム**（おすすめ）／ふつう／カード中央／見出しつき／やわらか／リスト風
+- 文面は同じでも、LINEに届くデザインを変えられます
+
+### その都度選ぶもの
+
+題名・夕飯・予定の内容は送信のたびに画面で選びます。
+
+紹介用 LP（友人に渡すURL）: **`https://line-notification-home.ymd-hude.workers.dev/share`**  
+お試し: `https://line-notification-home.ymd-hude.workers.dev/demo`
 
 ## 送信先 ID の取り方 {#destination}
 

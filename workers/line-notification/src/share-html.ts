@@ -3,10 +3,10 @@ export const SHARE_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>おかえり連絡 — まず触ってみる</title>
-  <meta name="description" content="家族への帰宅・夕飯連絡をボタンで送るアプリ。お試し画面で使い方をイメージできます。専門知識がなくても、案内どおり進められます。" />
-  <meta property="og:title" content="おかえり連絡 — まず触ってみる" />
-  <meta property="og:description" content="専門用語なしでわかる紹介。完成イメージのお試しあり。" />
+  <title>おかえり連絡 — 友人向けのご案内</title>
+  <meta name="description" content="家族への帰宅・夕飯連絡をボタンで。お試しあり。到着時間やLINEの見た目も自分用に変えられます。作者の公式LINEには乗りません。" />
+  <meta property="og:title" content="おかえり連絡 — まず触って、自分用にも" />
+  <meta property="og:description" content="お試し画面あり。時間カスタム・通知デザイン選択。自分のLINEで動かせます。" />
   <meta property="og:type" content="website" />
   <style>
     :root {
@@ -62,7 +62,6 @@ export const SHARE_HTML = `<!DOCTYPE html>
       margin-bottom: 1rem;
       box-shadow: 0 12px 30px rgba(20, 32, 26, 0.05);
     }
-    .sample h2 { margin: 0 0 0.55rem; font-size: 1rem; }
     .bubble {
       background: #06c755;
       color: #fff;
@@ -75,6 +74,23 @@ export const SHARE_HTML = `<!DOCTYPE html>
       margin: 0;
     }
     .caption { margin: 0 0 0.45rem; font-size: 0.8rem; color: var(--muted); font-weight: 700; text-align: center; }
+    .styles {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.45rem;
+      margin-top: 0.75rem;
+    }
+    .styles span {
+      display: block;
+      background: #f3f7f4;
+      border: 1px solid var(--line);
+      border-radius: 0.65rem;
+      padding: 0.55rem 0.6rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--ink);
+      text-align: center;
+    }
     .card {
       background: var(--card);
       border: 1px solid var(--line);
@@ -106,77 +122,143 @@ export const SHARE_HTML = `<!DOCTYPE html>
       line-height: 1.5;
       margin-bottom: 1rem;
     }
+    .copy-box {
+      display: flex;
+      gap: 0.45rem;
+      align-items: stretch;
+      margin-top: 0.65rem;
+    }
+    .copy-box input {
+      flex: 1;
+      border: 1.5px solid var(--line);
+      border-radius: 0.65rem;
+      padding: 0.65rem 0.75rem;
+      font-size: 0.82rem;
+    }
+    .copy-box button {
+      border: none;
+      border-radius: 0.65rem;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      padding: 0 0.9rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
     .foot { text-align: center; margin-top: 1.4rem; font-size: 0.82rem; color: var(--muted); }
     .foot a { color: var(--accent); }
+    @media (max-width: 420px) {
+      .styles { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <p class="brand">おかえり連絡</p>
+    <p class="brand">おかえり連絡 · 友人向け案内</p>
     <h1>帰る時間と夕飯を、<br />ボタンで家族に。</h1>
     <p class="lead">
-      むずかしい設定の説明より先に、<strong>完成した画面</strong>を触ってみてください。
-      どんなふうに使うか、すぐにイメージできます。
+      このページを友人に送ってください。
+      まずは<strong>お試し</strong>で完成イメージを触れます（実際のLINEには送りません）。
     </p>
 
     <div class="cta">
       <a class="btn btn-main" href="/demo">まずお試し（送信されません）</a>
-      <a class="btn btn-sub" href="/settings">自分の時間の変え方を見る</a>
+      <a class="btn btn-sub" href="#start">自分用にはじめる手順へ</a>
     </div>
 
     <div class="sample">
-      <p class="caption">家族のLINEに届くイメージ</p>
+      <p class="caption">家族のLINEに届く文面の例</p>
       <p class="bubble">そのまま帰ります
 🕒【到着】19:00すぎ
 🍚【夕飯】家で食べます</p>
-      <p style="margin:0.7rem 0 0;color:var(--muted);font-size:0.88rem;line-height:1.5;text-align:center">
-        上のような文面を、画面のボタンで組み立てます。
-      </p>
+      <p class="caption" style="margin-top:0.85rem">通知の見た目も選べます（ランダムも可）</p>
+      <div class="styles" aria-label="通知スタイルの例">
+        <span>ふつう（吹き出し）</span>
+        <span>カード中央</span>
+        <span>見出しつき</span>
+        <span>やわらか</span>
+        <span>リスト風</span>
+        <span>ランダム</span>
+      </div>
     </div>
 
     <div class="easy">
-      パソコンや設定が苦手でも大丈夫です。<br />
-      <strong>①お試しで触る → ②必要なら詳しい人にこのページを見せる</strong>だけで進められます。
+      <strong>作者の公式LINEには乗りません。</strong><br />
+      友だち枠や設定が混ざらないよう、使う人それぞれが自分用の箱を用意します。<br />
+      パソコンが苦手なら、このページを詳しい人に見せてください。
     </div>
 
     <div class="card">
       <span class="tag">変えられること</span>
-      <h2>自分用に合わせられる？</h2>
+      <h2>自分の生活に合わせられる？</h2>
       <ul>
-        <li><strong>家に着く時間のボタン</strong> … 自分の退勤・通勤に合わせて変更（設定画面）</li>
-        <li><strong>予定の内容</strong> … 買い物・病院など、送るたびに入力</li>
-        <li><strong>題名・夕飯</strong> … 送るときに画面で選ぶ（その場で変更）</li>
+        <li><strong>家に着く時間</strong> … 遅め・翌日も含めて自由に増やせます</li>
+        <li><strong>通知の見た目</strong> … ふつう／カード／見出しなど。ランダムもOK</li>
+        <li><strong>題名・夕飯・予定</strong> … 送るたびに画面で選ぶ／書く</li>
       </ul>
-      <p style="margin-top:0.55rem">くわしくは <a href="/settings">時間の変え方</a> に、わかりやすく書いてあります。</p>
-    </div>
-
-    <div class="card">
-      <span class="tag">自分用にはじめる</span>
-      <h2>専門知識は必要？</h2>
-      <p>最初の用意だけ、パソコンでの案内に沿って進みます（所要目安 20〜40分）。</p>
-      <ol>
-        <li>お試しで使い方を確かめる</li>
-        <li>案内アプリ（Setup）をパソコンで開く</li>
-        <li>画面の「次へ」に従って、自分のLINE用の箱を用意する</li>
-        <li>家族グループへ届くようにする</li>
-      </ol>
       <p style="margin-top:0.55rem">
-        ひとりで不安なときは、<strong>詳しい人にこのページのリンクを送る</strong>のがおすすめです。
+        お試し画面の「4 通知の見た目」と、<a href="/settings">時間の変え方</a> を触ってみてください。
       </p>
     </div>
 
-    <div class="cta" style="margin-top:0.4rem">
-      <a class="btn btn-main" href="/demo">完成イメージを触る</a>
-      <a class="btn btn-sub" href="https://github.com/YMD-yamada/GAS/tree/main/setup-app" target="_blank" rel="noopener">
-        自分用の始め方（案内アプリ）
-      </a>
+    <div class="card" id="start">
+      <span class="tag">自分用にはじめる</span>
+      <h2>やることはこれだけ</h2>
+      <ol>
+        <li>上の<strong>お試し</strong>で使い方を確かめる</li>
+        <li>パソコンで案内アプリを開く（下のボタン）</li>
+        <li>画面の「次へ」に従って、自分のLINE用の箱をつくる</li>
+        <li>家族グループへ届くようにして完了</li>
+      </ol>
+      <p style="margin-top:0.55rem">
+        LINEの箱だけは公式サイトでの作成が必要です（自動作成はできません）。案内が手順を誘導します。
+      </p>
+      <div class="cta" style="margin:0.85rem 0 0">
+        <a class="btn btn-main" href="https://github.com/YMD-yamada/GAS/tree/main/setup-app" target="_blank" rel="noopener">
+          自分用の始め方（案内アプリ）
+        </a>
+        <a class="btn btn-sub" href="https://github.com/YMD-yamada/GAS/blob/main/setup-app/docs/self-host.md" target="_blank" rel="noopener">
+          くわしい手順（必要な人向け）
+        </a>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="tag">このページを共有</span>
+      <h2>友人に渡すリンク</h2>
+      <p>送信画面ではなく、<strong>この紹介ページ</strong>を送ってください。</p>
+      <div class="copy-box">
+        <input id="shareUrl" type="text" readonly value="https://line-notification-home.ymd-hude.workers.dev/share" />
+        <button type="button" id="btnCopy">コピー</button>
+      </div>
+      <p id="copyMsg" style="margin-top:0.45rem;font-size:0.82rem;color:var(--accent);min-height:1.2rem"></p>
     </div>
 
     <p class="foot">
       <a href="/demo">お試し</a> ·
       <a href="/settings">時間の変え方</a> ·
-      <a href="/about">説明</a>
+      <a href="/about">説明</a> ·
+      <a href="/privacy">プライバシー</a>
     </p>
   </div>
+  <script>
+    document.getElementById('btnCopy').addEventListener('click', function () {
+      var input = document.getElementById('shareUrl');
+      var msg = document.getElementById('copyMsg');
+      var text = input.value;
+      function ok() { msg.textContent = 'コピーしました。チャットに貼り付けて送ってください。'; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok).catch(function () {
+          input.select();
+          document.execCommand('copy');
+          ok();
+        });
+      } else {
+        input.select();
+        document.execCommand('copy');
+        ok();
+      }
+    });
+  </script>
 </body>
 </html>`;

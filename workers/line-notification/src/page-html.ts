@@ -19,7 +19,8 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
   const footer = demo
     ? `<p class="footer-links"><a href="/share">紹介に戻る</a> · <a href="/settings">時間の変え方</a></p>
     <p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">気に入ったら、紹介ページから自分用の始め方を見てください</p>`
-    : `<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>`;
+    <p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>
+    <p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">友人には送信画面ではなく /share を送ってください</p>
   const sendLabel = demo ? '送信イメージを確認' : 'LINEに送る';
 
   return `<!DOCTYPE html>

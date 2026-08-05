@@ -20,7 +20,11 @@ Google アカウントの切り替えに悩まず、**Git から `wrangler deplo
 
 ### 第三者・自分用に動かしたい場合
 
-作者の公式 LINE には乗りません。リポジトリの Setup App で **自分の Messaging API チャネル** を用意してください。
+**友人に渡すリンク（これだけ送ればOK）:**  
+https://line-notification-home.ymd-hude.workers.dev/share
+
+作者の公式 LINE には乗りません。お試し → 自分用セットアップの流れが載っています。  
+自分で動かすときは Setup App で **自分の Messaging API チャネル** を用意してください。
 
 ```bash
 cd setup-app
