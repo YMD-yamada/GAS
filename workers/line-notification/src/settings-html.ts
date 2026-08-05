@@ -42,14 +42,14 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 <body>
   <div class="shell">
     <h1>時間の変え方</h1>
-    <p class="sub">「家に着く時間」のボタンだけ、ここで自分用に直せます。むずかしい言葉は使いません。</p>
+    <p class="sub">「家に着く時間」のボタンを増やしたり、遅めの帰宅にも合わせて直せます。</p>
 
     <div class="cover">
       <h2>この画面で変えられること</h2>
       <ul>
-        <li><span class="yes">できる</span> … 到着時間ボタン（例: 19:00前 → 18:30前）</li>
-        <li><span class="yes">できる</span> … ボタンのメモ名（例: 18時終了）</li>
-        <li><span class="yes">できる</span> … よくある型（定時／残業多め／シフト）を一括で入れる</li>
+        <li><span class="yes">できる</span> … 到着時間ボタン（例: 19:00前 → 23:00前、翌日も含む）</li>
+        <li><span class="yes">できる</span> … ボタンのメモ名（例: 22時終了）</li>
+        <li><span class="yes">できる</span> … 下の型から一括セット（<strong>遅め全部</strong>がおすすめ）</li>
       </ul>
     </div>
     <div class="cover">
@@ -62,9 +62,9 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
       <p style="margin:0.55rem 0 0;color:#5b6b63">つまり「毎日ちがうもの」は送信画面、「毎日使う時間の候補」だけここ、です。</p>
     </div>
 
-    <p class="small fw-semibold mb-1">かんたんセット（お好みの型）</p>
+    <p class="small fw-semibold mb-1">かんたんセット</p>
     <div class="preset" id="presets"></div>
-    <p class="hint">押すとその型の時間が入ります。あとから1つずつ直せます。</p>
+    <p class="hint">選択肢が少ないときは「遅め全部（標準）」を押すと、夜遅め〜翌日までの時間が入ります。</p>
 
     <p class="small fw-semibold mb-1">時間ボタンの一覧</p>
     <p class="hint">左＝自分用のメモ　右＝家族に見える到着の文言</p>

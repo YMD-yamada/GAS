@@ -8,7 +8,6 @@ import {
   PATTERN_PRESETS,
   PATTERNS,
   SITUATION_TITLES,
-  buildCenteredFlexMessage,
   buildMessageText,
   normalizeDinnerKey,
   resolveMessageMode,
@@ -399,7 +398,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     situationKey
   });
 
-  const lineRes = await linePush(toId, [buildCenteredFlexMessage(text)], token);
+  const lineRes = await linePush(toId, [{ type: 'text', text }], token);
   const logBase = {
     toId,
     patternId: pattern.id,

@@ -1,4 +1,4 @@
-import { FREE_PATTERN_LIMIT, PATTERN_PRESETS, PATTERNS } from './message-builder';
+import { FREE_PATTERN_LIMIT, LEGACY_DEFAULT_ARRIVALS, PATTERN_PRESETS, PATTERNS } from './message-builder';
 
 /** 個人運用（LINE_TO_ID）用のパターン所有者キー */
 export const PERSONAL_OWNER_ID = '__personal__';
@@ -194,7 +194,21 @@ export async function getPersonalPatterns(db: D1Database): Promise<
   { id: string; label: string; arrival: string }[]
 > {
   try {
-    const rows = await ensureDefaultPatterns(db, PERSONAL_OWNER_ID, 'premium');
+    let rows = await ensureDefaultPatterns(db, PERSONAL_OWNER_ID, 'premium');
+    const arrivals = rows.map((r) => r.arrival_text);
+    const isLegacyDefault =
+      arrivals.length === LEGACY_DEFAULT_ARRIVALS.length &&
+      LEGACY_DEFAULT_ARRIVALS.every((a, i) => arrivals[i] === a);
+
+    // 旧5件デフォルトのままなら、遅め含む標準セットへ自動更新
+    if (isLegacyDefault) {
+      await replacePersonalPatterns(
+        db,
+        PATTERNS.map((p) => ({ label: p.label, arrival: p.arrival }))
+      );
+      rows = await getTimePatterns(db, PERSONAL_OWNER_ID);
+    }
+
     if (rows.length) {
       return rows.map((r) => ({
         id: String(r.id),

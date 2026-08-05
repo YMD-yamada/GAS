@@ -4,8 +4,9 @@ import { UI_STYLES } from './ui-styles';
 const CLIENT_SCRIPT = getMessageBuilderClientScript();
 
 const SCHEDULE_TIMES = [
-  '19:00', '19:30', '20:00', '20:30', '21:00', '21:30',
-  '22:00', '22:30', '23:00', '23:30', '翌日 00:00', '翌日 00:30', '翌日 01:00'
+  '18:00', '18:30', '19:00', '19:30', '20:00', '20:30',
+  '21:00', '21:30', '22:00', '22:30', '23:00', '23:30',
+  '翌日 00:00', '翌日 00:30', '翌日 01:00', '翌日 01:30', '翌日 02:00'
 ];
 
 /** 本番送信画面 / お試しデモ 共通HTML */
@@ -190,32 +191,64 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       return null;
     }
 
+    /**
+     * 到着文言を「いまから何分後の目安か」に変換（0:00起点、翌日は+1440）。
+     * 「前」= その時刻の15分前、「すぎ」= その時刻の20分後。
+     */
+    function arrivalEffectiveMinutes(text) {
+      var s = String(text || '');
+      var nextDay = s.indexOf('翌') >= 0;
+      var mins = parseClockMinutes(s);
+      if (mins == null) return null;
+      if (/すぎ/.test(s)) mins += 20;
+      else if (/前/.test(s)) mins -= 15;
+      if (nextDay) mins += 24 * 60;
+      return mins;
+    }
+
+    /** いまから約40分以上先の、いちばん早い到着を既定にする */
     function defaultPatternIndex() {
       if (!patterns.length) return 0;
       var now = nowMinutesJst();
+      var minLead = 40;
+      var bestIdx = patterns.length - 1;
+      var bestLead = Infinity;
       for (var i = 0; i < patterns.length; i++) {
-        var mins = parseClockMinutes(patterns[i].arrival);
-        if (mins != null && mins > now) return i;
+        var eff = arrivalEffectiveMinutes(patterns[i].arrival);
+        if (eff == null) continue;
+        var lead = eff - now;
+        // 日付をまたがない「過去」は翌日扱いしない（翌日表記があるものだけ+1440済み）
+        if (lead < minLead) continue;
+        if (lead < bestLead) {
+          bestLead = lead;
+          bestIdx = i;
+        }
       }
-      return patterns.length - 1;
+      // 全部短すぎる／過去なら、いちばん遅い枠
+      if (bestLead === Infinity) return patterns.length - 1;
+      return bestIdx;
     }
 
+    /** いまから約45分以上先の時計時刻を既定にする */
     function defaultScheduleTime() {
       var now = nowMinutesJst();
-      var threshold = now + 30;
+      var threshold = now + 45;
+      var best = null;
+      var bestLead = Infinity;
       for (var i = 0; i < SCHEDULE_TIMES.length; i++) {
         var t = SCHEDULE_TIMES[i];
-        if (String(t).indexOf('翌日') === 0) {
-          if (threshold >= 24 * 60) return t;
-          continue;
-        }
+        var nextDay = String(t).indexOf('翌日') === 0;
         var mins = parseClockMinutes(t);
-        if (mins != null && mins >= threshold) return t;
+        if (mins == null) continue;
+        var eff = mins + (nextDay ? 24 * 60 : 0);
+        var lead = eff - now;
+        if (lead < 45) continue;
+        if (lead < bestLead) {
+          bestLead = lead;
+          best = t;
+        }
       }
-      for (var j = 0; j < SCHEDULE_TIMES.length; j++) {
-        if (String(SCHEDULE_TIMES[j]).indexOf('翌日') === 0) return SCHEDULE_TIMES[j];
-      }
-      return SCHEDULE_TIMES[SCHEDULE_TIMES.length - 1];
+      return best || SCHEDULE_TIMES[SCHEDULE_TIMES.length - 1];
     }
 
     function clearLegacyPrefs() {
@@ -338,8 +371,16 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       { label: '17時半終了', arrival: '19:00前' },
       { label: '18時前終了', arrival: '19:00すぎ' },
       { label: '18時半終了', arrival: '20:00前' },
+      { label: '19時終了', arrival: '20:30前' },
       { label: '19時半終了', arrival: '21:00前' },
-      { label: '20時半終了', arrival: '22:00前' }
+      { label: '20時終了', arrival: '21:30前' },
+      { label: '20時半終了', arrival: '22:00前' },
+      { label: '21時終了', arrival: '22:30前' },
+      { label: '21時半終了', arrival: '23:00前' },
+      { label: '22時終了', arrival: '23:30前' },
+      { label: '22時半終了', arrival: '翌日 00:00' },
+      { label: '23時終了', arrival: '翌日 00:30' },
+      { label: '23時半終了', arrival: '翌日 01:00' }
     ];
 
     function boot(list) {

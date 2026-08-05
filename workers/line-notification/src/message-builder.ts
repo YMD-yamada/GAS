@@ -1,11 +1,29 @@
 export type MessageMode = 'standard' | 'withSchedule';
 
+/** 標準の到着パターン（遅め・翌日含む） */
 export const PATTERNS = [
   { id: 'p1', label: '17時半終了', arrival: '19:00前' },
   { id: 'p2', label: '18時前終了', arrival: '19:00すぎ' },
   { id: 'p3', label: '18時半終了', arrival: '20:00前' },
-  { id: 'p4', label: '19時半終了', arrival: '21:00前' },
-  { id: 'p5', label: '20時半終了', arrival: '22:00前' }
+  { id: 'p4', label: '19時終了', arrival: '20:30前' },
+  { id: 'p5', label: '19時半終了', arrival: '21:00前' },
+  { id: 'p6', label: '20時終了', arrival: '21:30前' },
+  { id: 'p7', label: '20時半終了', arrival: '22:00前' },
+  { id: 'p8', label: '21時終了', arrival: '22:30前' },
+  { id: 'p9', label: '21時半終了', arrival: '23:00前' },
+  { id: 'p10', label: '22時終了', arrival: '23:30前' },
+  { id: 'p11', label: '22時半終了', arrival: '翌日 00:00' },
+  { id: 'p12', label: '23時終了', arrival: '翌日 00:30' },
+  { id: 'p13', label: '23時半終了', arrival: '翌日 01:00' }
+] as const;
+
+/** 旧デフォルト（5件）— 自動差し替え判定用 */
+export const LEGACY_DEFAULT_ARRIVALS = [
+  '19:00前',
+  '19:00すぎ',
+  '20:00前',
+  '21:00前',
+  '22:00前'
 ] as const;
 
 /** 夕飯は「家で食べる」か「いらない（外で食べる）」の2択。eatOut は後方互換で none 扱い */
@@ -31,11 +49,13 @@ export const SITUATION_TITLES: Record<string, string> = {
 
 export const PATTERN_PRESETS: Record<string, { label: string; patterns: { label: string; arrival: string }[] }> = {
   regular: {
-    label: '定時（9〜18時）',
+    label: '定時寄り',
     patterns: [
       { label: '17時半終了', arrival: '19:00前' },
       { label: '18時前終了', arrival: '19:00すぎ' },
-      { label: '18時半終了', arrival: '20:00前' }
+      { label: '18時半終了', arrival: '20:00前' },
+      { label: '19時終了', arrival: '20:30前' },
+      { label: '19時半終了', arrival: '21:00前' }
     ]
   },
   overtime: {
@@ -43,13 +63,20 @@ export const PATTERN_PRESETS: Record<string, { label: string; patterns: { label:
     patterns: [
       { label: '19時半終了', arrival: '21:00前' },
       { label: '20時半終了', arrival: '22:00前' },
-      { label: '21時半終了', arrival: '23:00前' }
+      { label: '21時半終了', arrival: '23:00前' },
+      { label: '22時半終了', arrival: '翌日 00:00' },
+      { label: '23時終了', arrival: '翌日 00:30' }
     ]
+  },
+  late: {
+    label: '遅め全部（標準）',
+    patterns: PATTERNS.map((p) => ({ label: p.label, arrival: p.arrival }))
   },
   shift: {
     label: 'シフト制',
     patterns: [
       { label: '15時終了', arrival: '16:30前' },
+      { label: '18時終了', arrival: '19:30前' },
       { label: '22時終了', arrival: '23:00前' },
       { label: '翌1時終了', arrival: '翌2:00前' }
     ]
@@ -96,43 +123,6 @@ export function buildMessageText(input: {
   const lines = [title, '🕒【到着】' + arrivalText, '🍚【夕飯】' + input.dinnerLine];
 
   return lines.slice(0, MAX_MESSAGE_LINES).join('\n');
-}
-
-/** LINE 送信用: 中央揃えの Flex メッセージ */
-export function buildCenteredFlexMessage(text: string): {
-  type: 'flex';
-  altText: string;
-  contents: Record<string, unknown>;
-} {
-  const lines = text.split('\n').filter((l) => l.length > 0).slice(0, MAX_MESSAGE_LINES);
-  const contents = lines.map((line, i) => ({
-    type: 'text',
-    text: line,
-    wrap: true,
-    align: 'center',
-    size: i === 0 ? 'md' : 'sm',
-    weight: i === 0 ? 'bold' : 'regular',
-    color: i === 0 ? '#111111' : '#333333',
-    margin: i === 0 ? 'none' : 'md'
-  }));
-
-  return {
-    type: 'flex',
-    altText: text.slice(0, 400),
-    contents: {
-      type: 'bubble',
-      size: 'kilo',
-      body: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'sm',
-        paddingAll: '16px',
-        contents: contents.length
-          ? contents
-          : [{ type: 'text', text: ' ', align: 'center' }]
-      }
-    }
-  };
 }
 
 export function getSendButtonLabel(): string {
