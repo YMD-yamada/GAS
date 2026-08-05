@@ -129,6 +129,230 @@ export function getSendButtonLabel(): string {
   return 'LINEに送る';
 }
 
+export type NotifyStyleId = 'random' | 'text' | 'flexCenter' | 'flexHeader' | 'flexSoft' | 'flexList';
+
+export const NOTIFY_STYLES: { id: NotifyStyleId; label: string; concrete?: boolean }[] = [
+  { id: 'random', label: 'ランダム' },
+  { id: 'text', label: 'ふつう', concrete: true },
+  { id: 'flexCenter', label: 'カード中央', concrete: true },
+  { id: 'flexHeader', label: '見出しつき', concrete: true },
+  { id: 'flexSoft', label: 'やわらか', concrete: true },
+  { id: 'flexList', label: 'リスト風', concrete: true }
+];
+
+const CONCRETE_STYLES = NOTIFY_STYLES.filter((s) => s.concrete).map((s) => s.id) as Exclude<
+  NotifyStyleId,
+  'random'
+>[];
+
+export function normalizeNotifyStyle(raw: string): NotifyStyleId {
+  const id = String(raw || 'random') as NotifyStyleId;
+  if (NOTIFY_STYLES.some((s) => s.id === id)) return id;
+  return 'random';
+}
+
+export function resolveConcreteNotifyStyle(style: NotifyStyleId): Exclude<NotifyStyleId, 'random'> {
+  if (style !== 'random') return style;
+  const i = Math.floor(Math.random() * CONCRETE_STYLES.length);
+  return CONCRETE_STYLES[i] ?? 'text';
+}
+
+function splitMessageLines(text: string): string[] {
+  return text.split('\n').filter((l) => l.length > 0).slice(0, MAX_MESSAGE_LINES);
+}
+
+function flexBubble(
+  altText: string,
+  body: Record<string, unknown>
+): { type: 'flex'; altText: string; contents: Record<string, unknown> } {
+  return {
+    type: 'flex',
+    altText: altText.slice(0, 400),
+    contents: body
+  };
+}
+
+/** LINE 送信用メッセージ配列を組み立てる */
+export function buildLineMessages(
+  text: string,
+  styleInput: string
+): { messages: unknown[]; styleUsed: Exclude<NotifyStyleId, 'random'> } {
+  const styleUsed = resolveConcreteNotifyStyle(normalizeNotifyStyle(styleInput));
+  const lines = splitMessageLines(text);
+  const title = lines[0] || 'おかえり連絡';
+  const detail = lines.slice(1);
+
+  if (styleUsed === 'text') {
+    return { messages: [{ type: 'text', text }], styleUsed };
+  }
+
+  if (styleUsed === 'flexCenter') {
+    const contents = lines.map((line, i) => ({
+      type: 'text',
+      text: line,
+      wrap: true,
+      align: 'center',
+      size: i === 0 ? 'md' : 'sm',
+      weight: i === 0 ? 'bold' : 'regular',
+      color: i === 0 ? '#111111' : '#333333',
+      margin: i === 0 ? 'none' : 'md'
+    }));
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'kilo',
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '16px',
+            contents: contents.length ? contents : [{ type: 'text', text: ' ', align: 'center' }]
+          }
+        })
+      ]
+    };
+  }
+
+  if (styleUsed === 'flexHeader') {
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#06C755',
+            paddingAll: '14px',
+            contents: [
+              {
+                type: 'text',
+                text: title,
+                color: '#FFFFFF',
+                weight: 'bold',
+                size: 'md',
+                wrap: true,
+                align: 'center'
+              }
+            ]
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'md',
+            paddingAll: '16px',
+            contents: detail.map((line) => ({
+              type: 'text',
+              text: line,
+              wrap: true,
+              size: 'sm',
+              color: '#222222'
+            }))
+          }
+        })
+      ]
+    };
+  }
+
+  if (styleUsed === 'flexSoft') {
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'kilo',
+          styles: { body: { backgroundColor: '#FFF8F0' } },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'lg',
+            paddingAll: '18px',
+            contents: [
+              {
+                type: 'text',
+                text: '🏠 おかえり連絡',
+                size: 'xs',
+                color: '#A67C52',
+                weight: 'bold'
+              },
+              {
+                type: 'text',
+                text: title,
+                wrap: true,
+                weight: 'bold',
+                size: 'md',
+                color: '#3D2C1E'
+              },
+              ...detail.map((line) => ({
+                type: 'text',
+                text: line,
+                wrap: true,
+                size: 'sm',
+                color: '#5C4A3A'
+              }))
+            ]
+          }
+        })
+      ]
+    };
+  }
+
+  // flexList
+  return {
+    styleUsed,
+    messages: [
+      flexBubble(text, {
+        type: 'bubble',
+        size: 'mega',
+        body: {
+          type: 'box',
+          layout: 'vertical',
+          spacing: 'sm',
+          paddingAll: '14px',
+          contents: [
+            {
+              type: 'text',
+              text: title,
+              weight: 'bold',
+              size: 'md',
+              wrap: true,
+              color: '#111111'
+            },
+            { type: 'separator', margin: 'md' },
+            ...detail.map((line) => ({
+              type: 'box',
+              layout: 'horizontal',
+              spacing: 'md',
+              margin: 'md',
+              contents: [
+                {
+                  type: 'text',
+                  text: line.startsWith('🕒') ? '到着' : line.startsWith('🍚') ? '夕飯' : '・',
+                  size: 'xs',
+                  color: '#06C755',
+                  weight: 'bold',
+                  flex: 2
+                },
+                {
+                  type: 'text',
+                  text: line.replace(/^🕒【到着】/, '').replace(/^🍚【夕飯】/, ''),
+                  size: 'sm',
+                  color: '#333333',
+                  wrap: true,
+                  flex: 5
+                }
+              ]
+            }))
+          ]
+        }
+      })
+    ]
+  };
+}
+
 /** クライアントプレビュー用（page-html / liff-html に埋め込み） */
 export function getMessageBuilderClientScript(): string {
   return `

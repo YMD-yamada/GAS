@@ -1,4 +1,4 @@
-import { getMessageBuilderClientScript } from './message-builder';
+import { getMessageBuilderClientScript, NOTIFY_STYLES } from './message-builder';
 import { UI_STYLES } from './ui-styles';
 
 const CLIENT_SCRIPT = getMessageBuilderClientScript();
@@ -112,6 +112,12 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       </div>
     </section>
 
+    <section class="section" aria-labelledby="styleLabel">
+      <p class="section-label" id="styleLabel"><span class="step-num">4</span>通知の見た目</p>
+      <p class="section-hint">LINEに届くデザインです。ランダムにすると毎回ちがいます</p>
+      <div class="chip-grid" id="styleGroup" role="group" aria-label="通知の見た目"></div>
+    </section>
+
     ${footer}
   </div>
 
@@ -136,13 +142,24 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
 
     var IS_DEMO = ${demo ? 'true' : 'false'};
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
+    var NOTIFY_STYLES = ${JSON.stringify(NOTIFY_STYLES)};
     var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
+    var STYLE_HINT = {
+      random: '送信のたびに見た目が変わります',
+      text: 'いつものトーク吹き出し',
+      flexCenter: '白カード・中央揃え（先日のあれ）',
+      flexHeader: '緑の見出しつきカード',
+      flexSoft: 'やわらかい色のカード',
+      flexList: '到着・夕飯が分かれたリスト'
+    };
     var patterns = [];
     var selectedIndex = 0;
     var selectedMode = 'none';
     var selectedScheduleTime = '';
+    var selectedNotifyStyle = 'random';
     var patternGroup = document.getElementById('patternGroup');
     var scheduleTimeGroup = document.getElementById('scheduleTimeGroup');
+    var styleGroup = document.getElementById('styleGroup');
     var titleSection = document.getElementById('titleSection');
     var arrTitle = document.getElementById('arrTitle');
     var arrHint = document.getElementById('arrHint');
@@ -155,6 +172,7 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     var toastEl = document.getElementById('toast');
     var toastBody = document.getElementById('toastBody');
     var toast = toastEl ? new bootstrap.Toast(toastEl, { delay: 2600 }) : null;
+    var previewCaption = document.querySelector('.preview-caption');
 
     function showToast(msg, ok) {
       if (!toast) { alert(msg); return; }
@@ -262,12 +280,14 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     function resetFormDefaults() {
       selectedMode = 'none';
       selectedScheduleTime = '';
+      selectedNotifyStyle = 'random';
       scheduleDetail.value = '';
       var home = document.getElementById('d-home');
       if (home) home.checked = true;
       setMode('none');
       setPattern(defaultPatternIndex());
       setScheduleTime(defaultScheduleTime());
+      setNotifyStyle('random');
     }
 
     function renderPatterns() {
@@ -293,6 +313,31 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
         btn.addEventListener('click', function () { setScheduleTime(t); });
         scheduleTimeGroup.appendChild(btn);
       });
+    }
+
+    function renderNotifyStyles() {
+      styleGroup.innerHTML = '';
+      NOTIFY_STYLES.forEach(function (s) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip' + (s.id === 'random' ? ' wide' : '');
+        btn.setAttribute('data-style', s.id);
+        btn.textContent = s.label;
+        btn.addEventListener('click', function () { setNotifyStyle(s.id); });
+        styleGroup.appendChild(btn);
+      });
+    }
+
+    function setNotifyStyle(id) {
+      selectedNotifyStyle = id || 'random';
+      styleGroup.querySelectorAll('.chip').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-style') === selectedNotifyStyle);
+      });
+      if (previewCaption) {
+        previewCaption.textContent =
+          '家族に届くメッセージ（' + (STYLE_HINT[selectedNotifyStyle] || '') + '）';
+      }
+      updatePreview();
     }
 
     function setPattern(index) {
@@ -388,6 +433,7 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       clearLegacyPrefs();
       renderPatterns();
       renderScheduleTimes();
+      renderNotifyStyles();
       resetFormDefaults();
     }
 
@@ -411,7 +457,8 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       }
 
       if (IS_DEMO) {
-        showToast('このような文面が家族のLINEに届きます（お試しのため未送信）', true);
+        var hint = STYLE_HINT[selectedNotifyStyle] || '';
+        showToast('文面OK。見た目は「' + hint + '」で届きます（お試しのため未送信）', true);
         return;
       }
 
@@ -427,7 +474,8 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
           hasSchedule: hasSchedule(),
           scheduleTime: selectedScheduleTime,
           scheduleDetail: scheduleDetail.value.trim(),
-          situationKey: situationKeyForApi()
+          situationKey: situationKeyForApi(),
+          notifyStyle: selectedNotifyStyle
         })
       })
         .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
@@ -435,7 +483,9 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
           btnSend.disabled = false;
           btnSend.textContent = prevLabel;
           if (out.ok && out.data && out.data.ok) {
-            showToast('送りました', true);
+            var used = out.data.notifyStyle;
+            var usedLabel = STYLE_HINT[used] || used || '';
+            showToast(usedLabel ? '送りました（' + usedLabel + '）' : '送りました', true);
             resetFormDefaults();
           } else {
             showToast((out.data && out.data.error) || '送信に失敗しました', false);

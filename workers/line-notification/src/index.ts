@@ -10,6 +10,8 @@ import {
   SITUATION_TITLES,
   buildMessageText,
   normalizeDinnerKey,
+  normalizeNotifyStyle,
+  buildLineMessages,
   resolveMessageMode,
   type MessageMode
 } from './message-builder';
@@ -361,6 +363,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   const scheduleTime = String(body.scheduleTime ?? '').trim();
   const scheduleDetail = String(body.scheduleDetail ?? '').trim();
   const situationKey = String(body.situationKey ?? 'none');
+  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'random'));
   const messageMode = resolveMessageMode(hasSchedule);
 
   if (!Number.isInteger(patternIndex) || patternIndex < 0 || patternIndex >= patterns.length) {
@@ -398,7 +401,8 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     situationKey
   });
 
-  const lineRes = await linePush(toId, [{ type: 'text', text }], token);
+  const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
+  const lineRes = await linePush(toId, messages, token);
   const logBase = {
     toId,
     patternId: pattern.id,
@@ -409,7 +413,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     hasSchedule,
     scheduleTime,
     scheduleDetail,
-    sentText: text,
+    sentText: text + '\n[style:' + styleUsed + ']',
     messageMode
   };
 
@@ -418,7 +422,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
       await incrementMonthlySendCount(env.DB, lineUserId);
     }
     await appendLog(env, { status: 'SUCCESS', ...logBase, errorMessage: '' });
-    return jsonResponse({ ok: true });
+    return jsonResponse({ ok: true, notifyStyle: styleUsed });
   }
 
   const errMsg = `LINE API エラー (${lineRes.status}): ${lineRes.body}`;
