@@ -59,8 +59,11 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     <p class="app-sub">家族に伝えるのは3つだけ<br />題名・到着・夕飯</p>
 
     <div class="preview-wrap">
-      <p class="preview-caption">家族に届くメッセージ</p>
-      <div class="preview-bubble" id="preview" aria-live="polite"></div>
+      <p class="preview-caption">家族に届くメッセージ（見た目のイメージ）</p>
+      <div class="preview-stage">
+        <p class="preview-stage-label" id="previewStageLabel">スタイルを選ぶと、ここに近い見た目になります</p>
+        <div id="preview" aria-live="polite"></div>
+      </div>
     </div>
 
     <section class="section" id="titleSection" aria-labelledby="titleLabel">
@@ -170,6 +173,7 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     var arrHint = document.getElementById('arrHint');
     var btnSend = document.getElementById('btnSend');
     var preview = document.getElementById('preview');
+    var previewStageLabel = document.getElementById('previewStageLabel');
     var scheduleFields = document.getElementById('scheduleFields');
     var scheduleTime = document.getElementById('scheduleTime');
     var scheduleDetail = document.getElementById('scheduleDetail');
@@ -178,6 +182,14 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     var toastBody = document.getElementById('toastBody');
     var toast = toastEl ? new bootstrap.Toast(toastEl, { delay: 2600 }) : null;
     var previewCaption = document.querySelector('.preview-caption');
+
+    function escapeHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function showToast(msg, ok) {
       if (!toast) { alert(msg); return; }
@@ -339,8 +351,10 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
         btn.classList.toggle('active', btn.getAttribute('data-style') === selectedNotifyStyle);
       });
       if (previewCaption) {
-        previewCaption.textContent =
-          '家族に届くメッセージ（' + (STYLE_HINT[selectedNotifyStyle] || '') + '）';
+        previewCaption.textContent = '家族に届くメッセージ（見た目のイメージ）';
+      }
+      if (previewStageLabel) {
+        previewStageLabel.textContent = STYLE_HINT[selectedNotifyStyle] || '';
       }
       updatePreview();
     }
@@ -393,7 +407,7 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       return v === 'home' ? 'home' : 'none';
     }
 
-    function updatePreview() {
+    function messageLines() {
       var mode = resolveMessageMode(hasSchedule());
       var p = patterns[selectedIndex] || { label: '', arrival: '' };
       var text = buildMessageText({
@@ -404,8 +418,85 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
         scheduleDetail: (scheduleDetail.value || '').trim() || '（内容未入力）',
         situationKey: situationKeyForApi()
       });
-      preview.textContent = text;
-      preview.classList.toggle('empty', !text);
+      return String(text || '').split('\\n').filter(function (x) { return x.length; });
+    }
+
+    function renderMockHtml(style, lines) {
+      var L = lines.map(escapeHtml);
+      var t0 = L[0] || '';
+      var t1 = L[1] || '';
+      var t2 = L[2] || '';
+      if (style === 'text') {
+        return '<div class="mock-text">' + L.join('\\n') + '</div>';
+      }
+      if (style === 'flexCenter') {
+        return (
+          '<div class="mock-center">' +
+          '<div class="t0">' + t0 + '</div>' +
+          (t1 ? '<div class="t">' + t1 + '</div>' : '') +
+          (t2 ? '<div class="t">' + t2 + '</div>' : '') +
+          '</div>'
+        );
+      }
+      if (style === 'flexHeader') {
+        return (
+          '<div class="mock-header">' +
+          '<div class="hd">' + t0 + '</div>' +
+          '<div class="bd">' +
+          (t1 ? '<div>' + t1 + '</div>' : '') +
+          (t2 ? '<div>' + t2 + '</div>' : '') +
+          '</div></div>'
+        );
+      }
+      if (style === 'flexSoft') {
+        return (
+          '<div class="mock-soft">' +
+          '<div class="tag">おかえり連絡</div>' +
+          '<div class="t0">' + t0 + '</div>' +
+          (t1 ? '<div class="t">' + t1 + '</div>' : '') +
+          (t2 ? '<div class="t">' + t2 + '</div>' : '') +
+          '</div>'
+        );
+      }
+      // flexList
+      return (
+        '<div class="mock-list">' +
+        '<div class="t0">' + t0 + '</div>' +
+        (t1 ? '<div class="row"><span class="k">到着</span><span class="v">' + t1 + '</span></div>' : '') +
+        (t2 ? '<div class="row"><span class="k">夕飯</span><span class="v">' + t2 + '</span></div>' : '') +
+        '</div>'
+      );
+    }
+
+    function renderRandomMosaic(lines) {
+      var L = lines.map(escapeHtml);
+      var t0 = L[0] || '';
+      var t1 = L[1] || '';
+      var t2 = L[2] || '';
+      var body = (t1 ? t1 + '\\n' : '') + (t2 || '');
+      return (
+        '<div class="mock-mosaic">' +
+        '<div class="cell"><div class="cell-label">ふつう</div><div class="mini-text">' + L.join('\\n') + '</div></div>' +
+        '<div class="cell"><div class="cell-label">カード中央</div><div class="mini-center"><b>' + t0 + '</b><br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
+        '<div class="cell"><div class="cell-label">見出し</div><div class="mini-header"><div class="mh">' + t0 + '</div><div class="mb">' + body.replace(/\\n/g, '<br />') + '</div></div></div>' +
+        '<div class="cell"><div class="cell-label">やわらか／リスト</div><div class="mini-soft">' + t0 + '<br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
+        '</div>'
+      );
+    }
+
+    function updatePreview() {
+      var lines = messageLines();
+      var text = lines.join('\\n');
+      if (!text) {
+        preview.innerHTML = '';
+        preview.classList.add('empty');
+      } else if (selectedNotifyStyle === 'random') {
+        preview.innerHTML = renderRandomMosaic(lines);
+        preview.classList.remove('empty');
+      } else {
+        preview.innerHTML = renderMockHtml(selectedNotifyStyle, lines);
+        preview.classList.remove('empty');
+      }
       btnSend.textContent = IS_DEMO ? '送信イメージを確認' : getSendButtonLabel();
     }
 
