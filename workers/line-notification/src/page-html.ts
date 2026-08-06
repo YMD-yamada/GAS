@@ -25,7 +25,7 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
         '<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>',
         '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">友人には送信画面ではなく /share を送ってください</p>'
       ].join('\n');
-  const sendLabel = demo ? '送信イメージを確認' : 'LINEに送る';
+  const sendLabel = demo ? 'お試しで送る' : 'LINEに送る';
 
   return `<!DOCTYPE html>
 <html lang="ja">
@@ -40,31 +40,24 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
   <style>
     ${UI_STYLES}
     .demo-banner {
-      margin: 0 0 0.85rem;
-      padding: 0.7rem 0.85rem;
+      margin: 0 0 0.65rem;
+      padding: 0.55rem 0.75rem;
       border-radius: 0.75rem;
       background: #fff6e5;
       border: 1px solid #f0d48a;
       color: #6b4e00;
-      font-size: 0.86rem;
-      line-height: 1.45;
+      font-size: 0.8rem;
+      line-height: 1.4;
       text-align: center;
     }
   </style>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="layout">
+  <div class="app-shell form-column">
     ${demoBanner}
     <h1 class="app-title">おかえり連絡</h1>
-    <p class="app-sub">家族に伝えるのは3つだけ<br />題名・到着・夕飯</p>
-
-    <div class="preview-wrap">
-      <p class="preview-caption">家族に届くメッセージ（見た目のイメージ）</p>
-      <div class="preview-stage">
-        <p class="preview-stage-label" id="previewStageLabel">スタイルを選ぶと、ここに近い見た目になります</p>
-        <div id="preview" aria-live="polite"></div>
-      </div>
-    </div>
+    <p class="app-sub">家族に伝えるのは3つだけ · 題名・到着・夕飯</p>
 
     <section class="section" id="titleSection" aria-labelledby="titleLabel">
       <p class="section-label" id="titleLabel"><span class="step-num">1</span>題名（どう帰る？）</p>
@@ -122,20 +115,26 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
 
     <section class="section" aria-labelledby="styleLabel">
       <p class="section-label" id="styleLabel"><span class="step-num">4</span>通知の見た目</p>
-      <p class="section-hint">LINEに届くデザインです。ランダムにすると毎回ちがいます</p>
+      <p class="section-hint">選ぶとすぐ下のプレビューに反映されます。ランダムは送信のたびに変わります</p>
       <div class="chip-grid" id="styleGroup" role="group" aria-label="通知の見た目"></div>
     </section>
 
     ${footer}
   </div>
 
-  <div class="send-bar">
-    <div class="app-shell" style="padding-top:0;padding-bottom:0">
-      <button type="button" class="btn btn-send w-100" id="btnSend">${sendLabel}</button>
+  <aside class="send-dock" aria-label="プレビューと送信">
+    <div class="preview-wrap">
+      <p class="preview-caption">届くメッセージ</p>
+      <div class="preview-stage">
+        <p class="preview-stage-label" id="previewStageLabel">選ぶとすぐここに表示されます</p>
+        <div id="preview" aria-live="polite"></div>
+      </div>
     </div>
+    <button type="button" class="btn btn-send w-100" id="btnSend">${sendLabel}</button>
+  </aside>
   </div>
 
-  <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3" style="bottom:5.5rem!important">
+  <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3 toast-above-dock">
     <div id="toast" class="toast align-items-center text-bg-success border-0" role="alert">
       <div class="d-flex">
         <div class="toast-body" id="toastBody">送信しました</div>
@@ -497,8 +496,20 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
         preview.innerHTML = renderMockHtml(selectedNotifyStyle, lines);
         preview.classList.remove('empty');
       }
-      btnSend.textContent = IS_DEMO ? '送信イメージを確認' : getSendButtonLabel();
+      if (!IS_DEMO) btnSend.textContent = getSendButtonLabel();
+      syncDockPad();
     }
+
+    function syncDockPad() {
+      var dock = document.querySelector('.send-dock');
+      if (!dock) return;
+      if (window.matchMedia('(min-width: 960px)').matches) {
+        document.body.style.paddingBottom = '';
+        return;
+      }
+      document.body.style.paddingBottom = (dock.offsetHeight + 16) + 'px';
+    }
+    window.addEventListener('resize', syncDockPad);
 
     modeChips.forEach(function (btn) {
       btn.addEventListener('click', function () { setMode(btn.getAttribute('data-mode')); });
