@@ -129,7 +129,16 @@ export function getSendButtonLabel(): string {
   return 'LINEに送る';
 }
 
-export type NotifyStyleId = 'random' | 'text' | 'flexCenter' | 'flexHeader' | 'flexSoft' | 'flexList';
+export type NotifyStyleId =
+  | 'random'
+  | 'text'
+  | 'flexCenter'
+  | 'flexHeader'
+  | 'flexSoft'
+  | 'flexList'
+  | 'flexNight'
+  | 'flexSplit'
+  | 'flexBadge';
 
 export const NOTIFY_STYLES: { id: NotifyStyleId; label: string; concrete?: boolean }[] = [
   { id: 'random', label: 'ランダム' },
@@ -137,7 +146,10 @@ export const NOTIFY_STYLES: { id: NotifyStyleId; label: string; concrete?: boole
   { id: 'flexCenter', label: 'カード中央', concrete: true },
   { id: 'flexHeader', label: '見出しつき', concrete: true },
   { id: 'flexSoft', label: 'やわらか', concrete: true },
-  { id: 'flexList', label: 'リスト風', concrete: true }
+  { id: 'flexList', label: 'リスト風', concrete: true },
+  { id: 'flexNight', label: 'ナイト', concrete: true },
+  { id: 'flexSplit', label: '2列カード', concrete: true },
+  { id: 'flexBadge', label: 'バッジ', concrete: true }
 ];
 
 const CONCRETE_STYLES = NOTIFY_STYLES.filter((s) => s.concrete).map((s) => s.id) as Exclude<
@@ -300,7 +312,198 @@ export function buildLineMessages(
     };
   }
 
-  // flexList
+  if (styleUsed === 'flexList') {
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'mega',
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            paddingAll: '14px',
+            contents: [
+              {
+                type: 'text',
+                text: title,
+                weight: 'bold',
+                size: 'md',
+                wrap: true,
+                color: '#111111'
+              },
+              { type: 'separator', margin: 'md' },
+              ...detail.map((line) => ({
+                type: 'box',
+                layout: 'horizontal',
+                spacing: 'md',
+                margin: 'md',
+                contents: [
+                  {
+                    type: 'text',
+                    text: line.startsWith('🕒') ? '到着' : line.startsWith('🍚') ? '夕飯' : '・',
+                    size: 'xs',
+                    color: '#06C755',
+                    weight: 'bold',
+                    flex: 2
+                  },
+                  {
+                    type: 'text',
+                    text: line.replace(/^🕒【到着】/, '').replace(/^🍚【夕飯】/, ''),
+                    size: 'sm',
+                    color: '#333333',
+                    wrap: true,
+                    flex: 5
+                  }
+                ]
+              }))
+            ]
+          }
+        })
+      ]
+    };
+  }
+
+  if (styleUsed === 'flexNight') {
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'kilo',
+          styles: { body: { backgroundColor: '#1A1F2C' } },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'md',
+            paddingAll: '16px',
+            contents: [
+              {
+                type: 'text',
+                text: 'おかえり連絡',
+                size: 'xs',
+                color: '#8B9BB4',
+                weight: 'bold'
+              },
+              {
+                type: 'text',
+                text: title,
+                wrap: true,
+                weight: 'bold',
+                size: 'md',
+                color: '#F3F6FB'
+              },
+              ...detail.map((line) => ({
+                type: 'text',
+                text: line,
+                wrap: true,
+                size: 'sm',
+                color: '#C5CEDC'
+              }))
+            ]
+          }
+        })
+      ]
+    };
+  }
+
+  if (styleUsed === 'flexSplit') {
+    const arrival = (detail[0] || '').replace(/^🕒【到着】/, '') || '—';
+    const dinner = (detail[1] || '').replace(/^🍚【夕飯】/, '') || '—';
+    return {
+      styleUsed,
+      messages: [
+        flexBubble(text, {
+          type: 'bubble',
+          size: 'mega',
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'md',
+            paddingAll: '14px',
+            contents: [
+              {
+                type: 'text',
+                text: title,
+                weight: 'bold',
+                size: 'md',
+                wrap: true,
+                align: 'center',
+                color: '#111111'
+              },
+              {
+                type: 'box',
+                layout: 'horizontal',
+                spacing: 'md',
+                margin: 'lg',
+                contents: [
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 1,
+                    backgroundColor: '#E8F8EE',
+                    cornerRadius: '10px',
+                    paddingAll: '12px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: '到着',
+                        size: 'xs',
+                        color: '#06C755',
+                        weight: 'bold',
+                        align: 'center'
+                      },
+                      {
+                        type: 'text',
+                        text: arrival,
+                        size: 'sm',
+                        color: '#1F2937',
+                        wrap: true,
+                        align: 'center',
+                        margin: 'sm',
+                        weight: 'bold'
+                      }
+                    ]
+                  },
+                  {
+                    type: 'box',
+                    layout: 'vertical',
+                    flex: 1,
+                    backgroundColor: '#FFF4E8',
+                    cornerRadius: '10px',
+                    paddingAll: '12px',
+                    contents: [
+                      {
+                        type: 'text',
+                        text: '夕飯',
+                        size: 'xs',
+                        color: '#C47A2C',
+                        weight: 'bold',
+                        align: 'center'
+                      },
+                      {
+                        type: 'text',
+                        text: dinner,
+                        size: 'sm',
+                        color: '#1F2937',
+                        wrap: true,
+                        align: 'center',
+                        margin: 'sm',
+                        weight: 'bold'
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        })
+      ]
+    };
+  }
+
+  // flexBadge
   return {
     styleUsed,
     messages: [
@@ -309,43 +512,61 @@ export function buildLineMessages(
         size: 'mega',
         body: {
           type: 'box',
-          layout: 'vertical',
-          spacing: 'sm',
-          paddingAll: '14px',
+          layout: 'horizontal',
+          spacing: 'none',
+          paddingAll: '0px',
           contents: [
             {
-              type: 'text',
-              text: title,
-              weight: 'bold',
-              size: 'md',
-              wrap: true,
-              color: '#111111'
-            },
-            { type: 'separator', margin: 'md' },
-            ...detail.map((line) => ({
               type: 'box',
-              layout: 'horizontal',
-              spacing: 'md',
-              margin: 'md',
+              layout: 'vertical',
+              width: '8px',
+              backgroundColor: '#0D6EFD',
+              contents: [{ type: 'filler' }]
+            },
+            {
+              type: 'box',
+              layout: 'vertical',
+              spacing: 'sm',
+              paddingAll: '14px',
+              flex: 1,
               contents: [
                 {
-                  type: 'text',
-                  text: line.startsWith('🕒') ? '到着' : line.startsWith('🍚') ? '夕飯' : '・',
-                  size: 'xs',
-                  color: '#06C755',
-                  weight: 'bold',
-                  flex: 2
+                  type: 'box',
+                  layout: 'horizontal',
+                  contents: [
+                    {
+                      type: 'text',
+                      text: 'HOME',
+                      size: 'xxs',
+                      color: '#FFFFFF',
+                      weight: 'bold',
+                      align: 'center'
+                    }
+                  ],
+                  backgroundColor: '#0D6EFD',
+                  cornerRadius: '999px',
+                  paddingAll: '4px',
+                  width: '52px'
                 },
                 {
                   type: 'text',
-                  text: line.replace(/^🕒【到着】/, '').replace(/^🍚【夕飯】/, ''),
-                  size: 'sm',
-                  color: '#333333',
+                  text: title,
+                  weight: 'bold',
+                  size: 'md',
                   wrap: true,
-                  flex: 5
-                }
+                  color: '#111111',
+                  margin: 'md'
+                },
+                ...detail.map((line) => ({
+                  type: 'text',
+                  text: line,
+                  wrap: true,
+                  size: 'sm',
+                  color: '#374151',
+                  margin: 'sm'
+                }))
               ]
-            }))
+            }
           ]
         }
       })

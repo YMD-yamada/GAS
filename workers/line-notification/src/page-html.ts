@@ -154,10 +154,13 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     var STYLE_HINT = {
       random: '送信のたびに見た目が変わります',
       text: 'いつものトーク吹き出し',
-      flexCenter: '白カード・中央揃え（先日のあれ）',
+      flexCenter: '白カード・中央揃え',
       flexHeader: '緑の見出しつきカード',
       flexSoft: 'やわらかい色のカード',
-      flexList: '到着・夕飯が分かれたリスト'
+      flexList: '到着・夕飯が分かれたリスト',
+      flexNight: '暗いナイトカード',
+      flexSplit: '到着と夕飯を2列表示',
+      flexBadge: '青バッジつきカード'
     };
     var patterns = [];
     var selectedIndex = 0;
@@ -425,6 +428,8 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       var t0 = L[0] || '';
       var t1 = L[1] || '';
       var t2 = L[2] || '';
+      var a = String(t1 || '').replace(/^🕒【到着】/, '');
+      var d = String(t2 || '').replace(/^🍚【夕飯】/, '');
       if (style === 'text') {
         return '<div class="mock-text">' + L.join('\\n') + '</div>';
       }
@@ -457,13 +462,45 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
           '</div>'
         );
       }
-      // flexList
+      if (style === 'flexList') {
+        return (
+          '<div class="mock-list">' +
+          '<div class="t0">' + t0 + '</div>' +
+          (t1 ? '<div class="row"><span class="k">到着</span><span class="v">' + a + '</span></div>' : '') +
+          (t2 ? '<div class="row"><span class="k">夕飯</span><span class="v">' + d + '</span></div>' : '') +
+          '</div>'
+        );
+      }
+      if (style === 'flexNight') {
+        return (
+          '<div class="mock-night">' +
+          '<div class="tag">おかえり連絡</div>' +
+          '<div class="t0">' + t0 + '</div>' +
+          (t1 ? '<div class="t">' + t1 + '</div>' : '') +
+          (t2 ? '<div class="t">' + t2 + '</div>' : '') +
+          '</div>'
+        );
+      }
+      if (style === 'flexSplit') {
+        return (
+          '<div class="mock-split">' +
+          '<div class="t0">' + t0 + '</div>' +
+          '<div class="cols">' +
+          '<div class="col arrive"><span class="k">到着</span><span class="v">' + a + '</span></div>' +
+          '<div class="col dinner"><span class="k">夕飯</span><span class="v">' + d + '</span></div>' +
+          '</div></div>'
+        );
+      }
+      // flexBadge
       return (
-        '<div class="mock-list">' +
+        '<div class="mock-badge">' +
+        '<div class="bar"></div>' +
+        '<div class="body">' +
+        '<span class="pill">HOME</span>' +
         '<div class="t0">' + t0 + '</div>' +
-        (t1 ? '<div class="row"><span class="k">到着</span><span class="v">' + t1 + '</span></div>' : '') +
-        (t2 ? '<div class="row"><span class="k">夕飯</span><span class="v">' + t2 + '</span></div>' : '') +
-        '</div>'
+        (t1 ? '<div class="t">' + t1 + '</div>' : '') +
+        (t2 ? '<div class="t">' + t2 + '</div>' : '') +
+        '</div></div>'
       );
     }
 
@@ -476,9 +513,9 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       return (
         '<div class="mock-mosaic">' +
         '<div class="cell"><div class="cell-label">ふつう</div><div class="mini-text">' + L.join('\\n') + '</div></div>' +
-        '<div class="cell"><div class="cell-label">カード中央</div><div class="mini-center"><b>' + t0 + '</b><br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
         '<div class="cell"><div class="cell-label">見出し</div><div class="mini-header"><div class="mh">' + t0 + '</div><div class="mb">' + body.replace(/\\n/g, '<br />') + '</div></div></div>' +
-        '<div class="cell"><div class="cell-label">やわらか／リスト</div><div class="mini-soft">' + t0 + '<br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
+        '<div class="cell"><div class="cell-label">ナイト</div><div class="mini-night">' + t0 + '<br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
+        '<div class="cell"><div class="cell-label">2列／バッジ</div><div class="mini-soft">' + t0 + '<br />' + body.replace(/\\n/g, '<br />') + '</div></div>' +
         '</div>'
       );
     }

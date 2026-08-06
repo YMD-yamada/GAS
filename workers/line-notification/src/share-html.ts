@@ -173,11 +173,14 @@ export const SHARE_HTML = `<!DOCTYPE html>
 🍚【夕飯】家で食べます</p>
       <p class="caption" style="margin-top:0.85rem">通知の見た目も選べます（ランダムも可）</p>
       <div class="styles" aria-label="通知スタイルの例">
-        <span>ふつう（吹き出し）</span>
+        <span>ふつう</span>
         <span>カード中央</span>
-        <span>見出しつき</span>
+        <span>見出し</span>
         <span>やわらか</span>
-        <span>リスト風</span>
+        <span>リスト</span>
+        <span>ナイト</span>
+        <span>2列</span>
+        <span>バッジ</span>
         <span>ランダム</span>
       </div>
     </div>
