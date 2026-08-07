@@ -105,8 +105,8 @@ function renderTokens() {
     <p>チャネルの「Messaging API」設定から次をコピーして貼り付けます。</p>
     <div class="field">
       <label for="token">Channel access token（長期）</label>
-      <textarea id="token" rows="3" placeholder="発行したアクセストークン">${escapeAttr(c.hasToken ? '' : '')}</textarea>
-      <p class="hint">${c.hasToken ? '保存済み（変更する場合だけ再入力）' : 'チャネル基本設定 → Messaging API → チャネルアクセストークンを発行'}</p>
+      <textarea id="token" rows="3" placeholder="発行したアクセストークン"></textarea>
+      <p class="hint">${c.hasToken ? '保存済み（変更する場合だけ再入力）' : 'Messaging API設定 → チャネルアクセストークン（長期）を発行してコピー'}</p>
     </div>
     <div class="field">
       <label for="secret">Channel secret（推奨）</label>
@@ -114,11 +114,29 @@ function renderTokens() {
     </div>
     <div class="actions">
       <button type="button" class="btn btn-primary" id="btnSave">保存して次へ</button>
+      <button type="button" class="btn btn-secondary" id="btnVerify">トークンを確認</button>
       <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
     </div>
     <div class="status" id="status" hidden></div>`
   );
   document.getElementById('btnBack').onclick = () => go('channel');
+  document.getElementById('btnVerify').onclick = async () => {
+    const status = document.getElementById('status');
+    const token = document.getElementById('token').value.trim();
+    status.hidden = false;
+    status.className = 'status';
+    status.textContent = '確認中...';
+    const body = {};
+    if (token) body.LINE_CHANNEL_ACCESS_TOKEN = token;
+    const res = await fetch('/api/verify-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    status.className = res.ok && data.ok ? 'status ok' : 'status err';
+    status.textContent = data.message || data.error || '確認に失敗しました';
+  };
   document.getElementById('btnSave').onclick = async () => {
     const token = document.getElementById('token').value.trim();
     const secret = document.getElementById('secret').value.trim();
@@ -154,29 +172,49 @@ function renderTokens() {
 function renderDestination() {
   const c = state.config || {};
   panels.innerHTML = panelShell(
-    '家族グループを送信先にする',
+    'どこに届けるか（送信先）',
     `
+    <p>まずは<strong>自分宛</strong>でテストするのがおすすめです。</p>
     <ol class="checklist">
-      <li>作った公式アカウントを友だち追加する</li>
-      <li>家族の LINE グループにボットを招待する</li>
-      <li>グループで何かメッセージを送る（または Webhook 設定後に招待）</li>
-      <li>下記に <code>groupId</code>（例: Cxxxxxxxx）または自分の userId（Uxxxxxxxx）を貼る</li>
+      <li>作った公式アカウントを、自分のLINEで友だち追加する</li>
+      <li>LINE Developers のチャネル画面で「あなたのユーザーID」（Uで始まる）をコピーする</li>
+      <li>下に貼り付けて保存 → あとで「テスト送信」できます</li>
     </ol>
-    <p class="hint">groupId の取り方: Webhook を一時的にセットし、グループ投稿時にサーバログ／取得メッセージで確認。テスト中は自分の userId でも可。</p>
+    <p class="hint">家族グループ本番にする場合は、ボットをグループに招待し、Webhook設定後にグループで発言すると groupId（Cで始まる）が届きます。詳細ドキュメント参照。</p>
     <div class="field">
-      <label for="toId">LINE_TO_ID（groupId または userId）</label>
-      <input id="toId" type="text" value="${escapeAttr(c.lineToId || '')}" placeholder="Cxxxxxxxx または Uxxxxxxxx" />
+      <label for="toId">送信先 ID（userId または groupId）</label>
+      <input id="toId" type="text" value="${escapeAttr(c.lineToId || '')}" placeholder="Uxxxxxxxx または Cxxxxxxxx" />
     </div>
-    <div class="codebox">Webhook URL（クラウド公開時）:\nhttps://&lt;あなたのWorkerドメイン&gt;/webhook\n\nローカル検証時はトンネル（cloudflared 等）が必要です。</div>
     <div class="actions">
       <button type="button" class="btn btn-primary" id="btnSave">保存して次へ</button>
-      <button type="button" class="btn btn-secondary" id="btnOpenDocs">送信先の取り方</button>
+      <button type="button" class="btn btn-secondary" id="btnTest">テスト送信</button>
+      <button type="button" class="btn btn-ghost" id="btnOpenDocs">くわしい取り方</button>
       <button type="button" class="btn btn-ghost" id="btnBack">戻る</button>
     </div>
     <div class="status" id="status" hidden></div>`
   );
   document.getElementById('btnBack').onclick = () => go('tokens');
   document.getElementById('btnOpenDocs').onclick = () => openUrl('/docs/self-host.md#destination');
+  document.getElementById('btnTest').onclick = async () => {
+    const status = document.getElementById('status');
+    const toId = document.getElementById('toId').value.trim();
+    if (toId) {
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ LINE_TO_ID: toId })
+      });
+    }
+    status.hidden = false;
+    status.className = 'status';
+    status.textContent = '送信中...';
+    const res = await fetch('/api/test-send', { method: 'POST' });
+    const data = await res.json();
+    status.className = res.ok && data.ok ? 'status ok' : 'status err';
+    status.textContent = data.message || data.error || '失敗しました';
+    if (data.config) state.config = data.config;
+    await refreshStatus();
+  };
   document.getElementById('btnSave').onclick = async () => {
     const toId = document.getElementById('toId').value.trim();
     const status = document.getElementById('status');
@@ -238,7 +276,7 @@ function renderLaunch() {
     <div class="status ${w.running ? 'ok' : ''}" id="status">${w.running ? '起動中: ' + (w.url || '') : 'まだ起動していません。'}</div>
     <p class="hint">Windows ARM 等で wrangler が動かない場合は、表示されるコマンドを別環境で実行するか、後から自分の Cloudflare にデプロイしてください。</p>`
   );
-  document.getElementById('btnBack').onclick = () => go('destination');
+  document.getElementById('btnBack').onclick = () => go('patterns');
   document.getElementById('btnMigrate').onclick = () => runAction('/api/migrate', 'マイグレーション');
   document.getElementById('btnStart').onclick = () => runAction('/api/start-worker', '起動');
   document.getElementById('btnStop').onclick = () => runAction('/api/stop-worker', '停止');
@@ -272,20 +310,29 @@ function renderDone() {
     <p>自分専用の「おかえり連絡」が使える状態です。</p>
     <div class="codebox">${escapeHtml(url)}</div>
     <ul class="checklist">
-      <li>PC のブラウザで上記 URL を開く</li>
+      <li>上の URL を開いて送信画面を使う</li>
       <li>到着時間のカスタムは <code>/settings</code></li>
-      <li>スマホからは同一 Wi-Fi の場合、表示された LAN URL（あれば）を使う</li>
-      <li>友人への紹介は起動後の <code>/share</code> を共有</li>
-      <li>クラウド常時公開したい場合は、自分の Cloudflare にデプロイ（詳細ドキュメント参照）</li>
+      <li>友人にはアプリ本体ではなく紹介ページ <code>/share</code> を渡す</li>
+      <li>常時公開したい場合は、自分の Cloudflare にデプロイ（詳細ドキュメント）</li>
     </ul>
     <div class="actions">
       <a class="btn btn-primary" href="${escapeAttr(url)}" target="_blank" rel="noopener">アプリを開く</a>
-      <button type="button" class="btn btn-secondary" id="btnRefresh">状態を更新</button>
+      <button type="button" class="btn btn-secondary" id="btnTest">もう一度テスト送信</button>
+      <button type="button" class="btn btn-ghost" id="btnRefresh">状態を更新</button>
       <button type="button" class="btn btn-ghost" id="btnBack">起動に戻る</button>
     </div>
     <div class="status" id="status"></div>`
   );
   document.getElementById('btnBack').onclick = () => go('launch');
+  document.getElementById('btnTest').onclick = async () => {
+    const status = document.getElementById('status');
+    status.className = 'status';
+    status.textContent = '送信中...';
+    const res = await fetch('/api/test-send', { method: 'POST' });
+    const data = await res.json();
+    status.className = res.ok && data.ok ? 'status ok' : 'status err';
+    status.textContent = data.message || data.error || '失敗しました';
+  };
   document.getElementById('btnRefresh').onclick = async () => {
     await refreshStatus();
     const status = document.getElementById('status');

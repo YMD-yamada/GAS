@@ -102,6 +102,12 @@ export const SHARE_HTML = `<!DOCTYPE html>
     .card p, .card li { margin: 0; color: var(--muted); font-size: 0.95rem; line-height: 1.55; }
     .card ol, .card ul { margin: 0.4rem 0 0; padding-left: 1.15rem; }
     .card li { margin: 0.35rem 0; }
+    .card code {
+      font-size: 0.86em;
+      background: #eef3f0;
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.35rem;
+    }
     .tag {
       display: inline-block;
       background: var(--soft);
@@ -206,24 +212,31 @@ export const SHARE_HTML = `<!DOCTYPE html>
 
     <div class="card" id="start">
       <span class="tag">自分用にはじめる</span>
-      <h2>やることはこれだけ</h2>
+      <h2>パソコンで、この4つだけ</h2>
       <ol>
         <li>上の<strong>お試し</strong>で使い方を確かめる</li>
-        <li>パソコンで案内アプリを開く（下のボタン）</li>
-        <li>画面の「次へ」に従って、自分のLINE用の箱をつくる</li>
-        <li>家族グループへ届くようにして完了</li>
+        <li><strong>Node.js（LTS）</strong>を入れる（未導入のときだけ）</li>
+        <li>下のボタンで<strong>ZIPをダウンロード</strong>し、解凍する</li>
+        <li>解凍したフォルダの <strong>はじめる.cmd</strong>（または setup-app の Start-Setup.cmd）をダブルクリック</li>
       </ol>
       <p style="margin-top:0.55rem">
-        LINEの箱だけは公式サイトでの作成が必要です（自動作成はできません）。案内が手順を誘導します。
+        ブラウザに案内が開きます。「次へ」に従って、自分のLINE用の箱（Messaging APIチャネル）をつくり、トークンを貼れば完了です。
+        作者の公式LINEには乗りません。
       </p>
       <div class="cta" style="margin:0.85rem 0 0">
-        <a class="btn btn-main" href="https://github.com/YMD-yamada/GAS/tree/main/setup-app" target="_blank" rel="noopener">
-          自分用の始め方（案内アプリ）
+        <a class="btn btn-main" href="https://github.com/YMD-yamada/GAS/archive/refs/heads/main.zip" rel="noopener">
+          ZIPをダウンロード
+        </a>
+        <a class="btn btn-sub" href="https://nodejs.org/" target="_blank" rel="noopener">
+          Node.js（LTS）を入れる
         </a>
         <a class="btn btn-sub" href="https://github.com/YMD-yamada/GAS/blob/main/setup-app/docs/self-host.md" target="_blank" rel="noopener">
           くわしい手順（必要な人向け）
         </a>
       </div>
+      <p style="margin-top:0.75rem;font-size:0.88rem;color:var(--muted);line-height:1.5">
+        すでにGitを使える人は、リポジトリを取得して <code>cd setup-app</code> → <code>npm start</code> でも同じです。
+      </p>
     </div>
 
     <div class="card">

@@ -23,8 +23,13 @@ Google アカウントの切り替えに悩まず、**Git から `wrangler deplo
 **友人に渡すリンク（これだけ送ればOK）:**  
 https://line-notification-home.ymd-hude.workers.dev/share
 
-作者の公式 LINE には乗りません。お試し → 自分用セットアップの流れが載っています。  
-自分で動かすときは Setup App で **自分の Messaging API チャネル** を用意してください。
+作者の公式 LINE には乗りません。お試し → 自分用セットアップの流れが載っています。
+
+**Windows 最短:**
+
+1. [Node.js LTS](https://nodejs.org/)（未導入時）
+2. [ZIP ダウンロード](https://github.com/YMD-yamada/GAS/archive/refs/heads/main.zip)
+3. 解凍後、直下の `はじめる.cmd` をダブルクリック
 
 ```bash
 cd setup-app

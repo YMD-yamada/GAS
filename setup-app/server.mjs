@@ -213,6 +213,26 @@ function openExternal(url) {
   }
 }
 
+async function lineApi(token, pathname, opts = {}) {
+  const res = await fetch('https://api.line.me' + pathname, {
+    method: opts.method || 'GET',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+      ...(opts.headers || {})
+    },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { raw: text };
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
@@ -244,6 +264,66 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === 'POST' && pathname === '/api/verify-token') {
+      const vars = readDevVars();
+      const body = await readBody(req);
+      const token = String(body.LINE_CHANNEL_ACCESS_TOKEN || vars.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+      if (!token) {
+        return json(res, 400, { ok: false, error: 'トークンがありません。先に保存してください。' });
+      }
+      const result = await lineApi(token, '/v2/bot/info');
+      if (!result.ok) {
+        return json(res, 400, {
+          ok: false,
+          error:
+            'トークンが無効か、チャネルと一致しません。\n' +
+            (result.data && (result.data.message || JSON.stringify(result.data)))
+        });
+      }
+      return json(res, 200, {
+        ok: true,
+        message: 'トークンOK: ' + (result.data.displayName || result.data.basicId || 'ボット確認済み'),
+        bot: result.data
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/test-send') {
+      const vars = readDevVars();
+      const token = vars.LINE_CHANNEL_ACCESS_TOKEN;
+      const toId = vars.LINE_TO_ID;
+      if (!token || !toId) {
+        return json(res, 400, {
+          ok: false,
+          error: 'LINE_CHANNEL_ACCESS_TOKEN と LINE_TO_ID を先に保存してください。'
+        });
+      }
+      const result = await lineApi(token, '/v2/bot/message/push', {
+        method: 'POST',
+        body: {
+          to: toId,
+          messages: [
+            {
+              type: 'text',
+              text:
+                'おかえり連絡のテスト送信です。\nこのメッセージが届けば設定は成功です。\n🕒【到着】（テスト）\n🍚【夕飯】（テスト）'
+            }
+          ]
+        }
+      });
+      if (!result.ok) {
+        return json(res, 400, {
+          ok: false,
+          error:
+            '送信に失敗しました。送信先ID・友だち追加・グループ招待を確認してください。\n' +
+            (result.data && (result.data.message || JSON.stringify(result.data)))
+        });
+      }
+      return json(res, 200, {
+        ok: true,
+        message: 'テストメッセージを送りました。LINEを確認してください。'
+      });
+    }
+
     if (req.method === 'POST' && pathname === '/api/open-url') {
       const body = await readBody(req);
       const target = String(body.url || '');
@@ -257,7 +337,11 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/migrate') {
       if (!fs.existsSync(path.join(WORKER_DIR, 'package.json'))) {
-        return json(res, 500, { ok: false, error: 'workers/line-notification が見つかりません。' });
+        return json(res, 500, {
+          ok: false,
+          error:
+            'workers/line-notification が見つかりません。\nZIPをまるごと解凍し、リポジトリの直下から Setup App を起動してください。'
+        });
       }
       const install = await runNpm(['install']);
       if (install.code !== 0) {

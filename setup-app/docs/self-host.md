@@ -16,24 +16,29 @@ LINE Developers 上での本人操作が必須です。Setup App はその手順
 
 ## 最短手順（Setup App）
 
-1. Node.js 18+ を入れる
-2. このリポジトリを取得する
-3. 次を実行する:
+### Windows（おすすめ）
+
+1. [Node.js LTS](https://nodejs.org/) を入れる（未導入のときだけ）
+2. [ZIP をダウンロード](https://github.com/YMD-yamada/GAS/archive/refs/heads/main.zip)して解凍
+3. 解凍フォルダ直下の **`はじめる.cmd`** をダブルクリック
+4. ブラウザ（`http://127.0.0.1:8788/`）の「次へ」に従う
+
+### コマンド
 
 ```bash
 cd setup-app
 npm start
 ```
 
-4. ブラウザで `http://127.0.0.1:8788/` が開く
-5. 画面のステップに従う:
-   1. はじめに（制約の確認）
-   2. [LINE Developers](https://developers.line.biz/console/) で **自分の** Messaging API チャネルを作成
-   3. Channel access token / Channel secret を貼り付け → `.dev.vars` 保存
-   4. 送信先 `LINE_TO_ID`（家族グループの `groupId` または自分の `userId`）
-   5. 到着時間のカスタム案内（起動後 `/settings`）
-   6. マイグレーション → ローカル起動
-   7. `http://127.0.0.1:8787/` で送信 UI
+画面のステップ:
+
+1. はじめに（制約の確認）
+2. [LINE Developers](https://developers.line.biz/console/) で **自分の** Messaging API チャネルを作成
+3. Channel access token / Channel secret を貼り付け → `.dev.vars` 保存（トークン確認あり）
+4. 送信先 `LINE_TO_ID`（まずは自分の userId でテスト送信）
+5. 到着時間のカスタム案内（起動後 `/settings`）
+6. マイグレーション → ローカル起動
+7. `http://127.0.0.1:8787/` で送信 UI
 
 秘密情報の保存先: `workers/line-notification/.dev.vars`（git 管理外）
 
@@ -42,13 +47,13 @@ npm start
 ### 到着時間 — `/settings`
 
 - プリセット（定時寄り／残業多め／**遅め全部**／シフト）
-- 「メモ」と「到着の表示」を手編集（最大12件）
+- 「メモ」と「到着の表示」を手編集
 - 遅め・翌日の枠あり
 
 ### 通知の見た目 — 送信画面の「4」
 
-- **ランダム**（おすすめ）／ふつう／カード中央／見出しつき／やわらか／リスト風
-- 文面は同じでも、LINEに届くデザインを変えられます
+- **ランダム**／ふつう／カード中央／見出し／やわらか／リスト／ナイト／2列／バッジ
+- 文面は同じでも、LINEに届くデザインを変えられます（公式アカウントの Flex Message）
 
 ### その都度選ぶもの
 
@@ -59,13 +64,12 @@ npm start
 
 ## 送信先 ID の取り方 {#destination}
 
-### 自分の userId（手軽なテスト）
+### 自分の userId（いちばん簡単・テスト向け）
 
-1. Messaging API チャネルの「チャネル基本設定」などで Bot の基本 ID を確認しつつ、  
-   友だち追加した自分宛にメッセージを送れる状態にする
-2. 開発用に Webhook や「あなたのユーザーID」取得手段を使う  
-   （LINE Developers のドキュメント「ユーザー ID を取得する」を参照）
-3. `U` で始まる ID を `LINE_TO_ID` に入れる
+1. 作った公式アカウントを友だち追加する
+2. LINE Developers のチャネル画面で「あなたのユーザーID」（`U` で始まる）をコピー
+3. Setup App の送信先に貼り、「テスト送信」で届くか確認
+4. 届いたら設定成功。家族グループ運用は後からでも可
 
 ### 家族グループの groupId（本番向け）
 
