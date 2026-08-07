@@ -169,7 +169,8 @@ export const SHARE_HTML = `<!DOCTYPE html>
 
     <div class="cta">
       <a class="btn btn-main" href="/demo">まずお試し（送信されません）</a>
-      <a class="btn btn-sub" href="#start">自分用にはじめる手順へ</a>
+      <a class="btn btn-sub" href="/m/setup">スマホだけで自分用にする</a>
+      <a class="btn btn-sub" href="#start">PCで自分用にはじめる</a>
     </div>
 
     <div class="sample">
@@ -212,7 +213,7 @@ export const SHARE_HTML = `<!DOCTYPE html>
 
     <div class="card" id="start">
       <span class="tag">自分用にはじめる</span>
-      <h2>パソコンで、この4つだけ</h2>
+      <h2>PCがある人（おすすめ）</h2>
       <ol>
         <li>上の<strong>お試し</strong>で使い方を確かめる</li>
         <li><strong>Node.js（LTS）</strong>を入れる（未導入のときだけ）</li>
@@ -236,6 +237,26 @@ export const SHARE_HTML = `<!DOCTYPE html>
       </div>
       <p style="margin-top:0.75rem;font-size:0.88rem;color:var(--muted);line-height:1.5">
         すでにGitを使える人は、リポジトリを取得して <code>cd setup-app</code> → <code>npm start</code> でも同じです。
+      </p>
+    </div>
+
+    <div class="card" id="mobile">
+      <span class="tag">スマホしかない人</span>
+      <h2>スマホだけで始める</h2>
+      <p>
+        PCがなくても大丈夫です。自分の Messaging API チャネルを作り、トークンを貼ると
+        <strong>このサイト上に自分専用の送信画面</strong>ができます（作者の公式LINEには乗りません）。
+      </p>
+      <ol>
+        <li>スマホのブラウザで下のボタンを開く</li>
+        <li>LINE Developers で自分の箱を作る</li>
+        <li>トークンと送信先を貼る → 発行されたURLをブックマーク</li>
+      </ol>
+      <div class="cta" style="margin:0.85rem 0 0">
+        <a class="btn btn-main" href="/m/setup">スマホではじめる</a>
+      </div>
+      <p style="margin-top:0.65rem;font-size:0.86rem;color:var(--muted);line-height:1.5">
+        発行URLには鍵が含まれます。紛失すると送れなくなります。あとからPCの Setup App に移行することもできます。
       </p>
     </div>
 

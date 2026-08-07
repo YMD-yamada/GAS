@@ -17,6 +17,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
       <li>家族グループ等の送信先 ID（groupId / userId）</li>
       <li>帰宅連絡の送信内容・送信ログ</li>
       <li>プラン情報・月間送信回数（課金利用者）</li>
+      <li>スマホ用セットアップ利用時: Messaging API のアクセストークン等（アクセス鍵で暗号化して保存）</li>
     </ul>
 
     <h2 class="h6 fw-bold mt-4">2. 利用目的</h2>

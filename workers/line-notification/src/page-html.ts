@@ -9,22 +9,37 @@ const SCHEDULE_TIMES = [
   '翌日 00:00', '翌日 00:30', '翌日 01:00', '翌日 01:30', '翌日 02:00'
 ];
 
-/** 本番送信画面 / お試しデモ 共通HTML */
-export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
+/** 本番送信画面 / お試しデモ / スマホBYOKホスト 共通HTML */
+export function buildSendPageHtml(
+  opts: { demo?: boolean; hostedId?: string } = {}
+): string {
   const demo = !!opts.demo;
-  const title = demo ? 'おかえり連絡（お試し）' : 'おかえり連絡';
+  const hostedId = opts.hostedId ? String(opts.hostedId) : '';
+  const hosted = Boolean(hostedId);
+  const title = demo
+    ? 'おかえり連絡（お試し）'
+    : hosted
+      ? 'おかえり連絡（スマホ用）'
+      : 'おかえり連絡';
   const demoBanner = demo
     ? `<div class="demo-banner" role="status">お試しです。ボタンを押しても<strong>実際のLINEには送りません</strong>。使い方のイメージをつかんでください。</div>`
-    : '';
+    : hosted
+      ? `<div class="demo-banner" role="status">スマホ用の自分チャネルです。作者の公式LINEには乗っていません。このページのURL（鍵つき）をブックマークしてください。</div>`
+      : '';
   const footer = demo
     ? [
         '<p class="footer-links"><a href="/share">紹介に戻る</a> · <a href="/settings">時間の変え方</a></p>',
         '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">気に入ったら、紹介ページから自分用の始め方を見てください</p>'
       ].join('\n')
-    : [
-        '<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>',
-        '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">友人には送信画面ではなく /share を送ってください</p>'
-      ].join('\n');
+    : hosted
+      ? [
+          '<p class="footer-links"><a href="/m/setup">設定をやり直す</a> · <a href="/share">紹介</a></p>',
+          '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">URLを紛失すると送れなくなります。ホーム画面に追加推奨</p>'
+        ].join('\n')
+      : [
+          '<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>',
+          '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">友人には送信画面ではなく /share を送ってください</p>'
+        ].join('\n');
   const sendLabel = demo ? 'お試しで送る' : 'LINEに送る';
 
   return `<!DOCTYPE html>
@@ -148,6 +163,15 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
     ${CLIENT_SCRIPT}
 
     var IS_DEMO = ${demo ? 'true' : 'false'};
+    var HOSTED_ID = ${JSON.stringify(hostedId)};
+    var IS_HOSTED = ${hosted ? 'true' : 'false'};
+    var HOSTED_KEY = '';
+    if (IS_HOSTED) {
+      try {
+        HOSTED_KEY = new URLSearchParams(location.search).get('k') || localStorage.getItem('okaeri_hosted_k_' + HOSTED_ID) || '';
+        if (HOSTED_KEY) localStorage.setItem('okaeri_hosted_k_' + HOSTED_ID, HOSTED_KEY);
+      } catch (e) {}
+    }
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
     var NOTIFY_STYLES = ${JSON.stringify(NOTIFY_STYLES)};
     var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
@@ -581,13 +605,17 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       resetFormDefaults();
     }
 
-    fetch('/api/patterns')
+    fetch(IS_HOSTED ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/patterns?k=' + encodeURIComponent(HOSTED_KEY)) : '/api/patterns')
       .then(function (r) { return r.json(); })
       .then(function (data) { boot((data && data.patterns) || []); })
       .catch(function () { boot(fallbackPatterns); });
 
     btnSend.addEventListener('click', function () {
       if (btnSend.disabled) return;
+      if (IS_HOSTED && !HOSTED_KEY) {
+        showToast('URLの鍵（k=）がありません。セットアップ完了時のリンクを開き直してください。', false);
+        return;
+      }
       if (hasSchedule()) {
         if (!(scheduleDetail.value || '').trim()) {
           showToast('予定の内容を入力してください', false);
@@ -609,10 +637,10 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
       btnSend.disabled = true;
       var prevLabel = btnSend.textContent;
       btnSend.textContent = '送信中...';
-      fetch('/api/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
+      var sendUrl = IS_HOSTED
+        ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/send')
+        : '/api/send';
+      var payload = {
           patternIndex: selectedIndex,
           dinnerKey: getDinnerKey(),
           hasSchedule: hasSchedule(),
@@ -620,7 +648,12 @@ export function buildSendPageHtml(opts: { demo?: boolean } = {}): string {
           scheduleDetail: scheduleDetail.value.trim(),
           situationKey: situationKeyForApi(),
           notifyStyle: selectedNotifyStyle
-        })
+        };
+      if (IS_HOSTED) payload.accessKey = HOSTED_KEY;
+      fetch(sendUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload)
       })
         .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
         .then(function (out) {

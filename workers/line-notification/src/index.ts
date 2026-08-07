@@ -16,10 +16,19 @@ import {
   type MessageMode
 } from './message-builder';
 import { ABOUT_HTML } from './about-html';
-import { DEMO_HTML, PAGE_HTML } from './page-html';
 import { PRIVACY_HTML } from './privacy-html';
 import { SETTINGS_HTML } from './settings-html';
 import { SHARE_HTML } from './share-html';
+import { MOBILE_SETUP_HTML } from './mobile-setup-html';
+import { buildSendPageHtml, DEMO_HTML, PAGE_HTML } from './page-html';
+import {
+  createHostedInstance,
+  getHostedInstance,
+  hostedOwnerId,
+  linePushWithToken,
+  unlockHostedCredentials,
+  verifyLineToken
+} from './hosted';
 import {
   PERSONAL_OWNER_ID,
   applyPatternPreset,
@@ -82,6 +91,30 @@ export default {
     if (request.method === 'GET' && url.pathname === '/share') {
       return htmlResponse(SHARE_HTML);
     }
+    if (request.method === 'GET' && (url.pathname === '/m' || url.pathname === '/m/setup')) {
+      return htmlResponse(MOBILE_SETUP_HTML);
+    }
+    {
+      const hostedPage = url.pathname.match(/^\/m\/([A-Za-z0-9_-]{6,20})$/);
+      if (request.method === 'GET' && hostedPage) {
+        return htmlResponse(buildSendPageHtml({ hostedId: hostedPage[1] }));
+      }
+    }
+    if (request.method === 'POST' && url.pathname === '/api/hosted/register') {
+      return handleHostedRegister(request, env, url.origin);
+    }
+    {
+      const hostedPatterns = url.pathname.match(/^\/api\/hosted\/([A-Za-z0-9_-]{6,20})\/patterns$/);
+      if (request.method === 'GET' && hostedPatterns) {
+        return handleHostedPatterns(request, env, hostedPatterns[1]!);
+      }
+    }
+    {
+      const hostedSend = url.pathname.match(/^\/api\/hosted\/([A-Za-z0-9_-]{6,20})\/send$/);
+      if (request.method === 'POST' && hostedSend) {
+        return handleHostedSend(request, env, hostedSend[1]!);
+      }
+    }
     if (request.method === 'GET' && url.pathname === '/settings') {
       return htmlResponse(SETTINGS_HTML);
     }
@@ -137,6 +170,176 @@ export default {
     return new Response('Not Found', { status: 404 });
   }
 };
+
+async function handleHostedRegister(request: Request, env: Env, origin: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+  const token = String(body.token || '').trim();
+  const toId = String(body.toId || '').trim();
+  if (!token || !toId) {
+    return jsonResponse({ ok: false, error: 'トークンと送信先が必要です。' }, 400);
+  }
+  if (!/^[UCR][A-Za-z0-9_-]{10,}$/i.test(toId)) {
+    return jsonResponse(
+      { ok: false, error: '送信先は U / C / R で始まる LINE ID を指定してください。' },
+      400
+    );
+  }
+
+  const verified = await verifyLineToken(token);
+  if (!verified.ok) {
+    return jsonResponse({ ok: false, error: verified.error }, 400);
+  }
+
+  try {
+    const created = await createHostedInstance(env.DB, {
+      token,
+      toId,
+      botName: verified.botName
+    });
+    await ensureDefaultPatterns(env.DB, hostedOwnerId(created.id), 'free');
+    const url = origin + '/m/' + created.id + '?k=' + encodeURIComponent(created.accessKey);
+    return jsonResponse({
+      ok: true,
+      id: created.id,
+      accessKey: created.accessKey,
+      url,
+      botName: verified.botName
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/no such table/i.test(msg)) {
+      return jsonResponse(
+        { ok: false, error: 'ホスト用テーブル未作成です。デプロイ側で D1 マイグレーションを適用してください。' },
+        503
+      );
+    }
+    return jsonResponse({ ok: false, error: msg }, 500);
+  }
+}
+
+async function resolveHostedAccess(
+  request: Request,
+  env: Env,
+  instanceId: string,
+  accessKeyRaw?: string
+): Promise<{ creds: { token: string; toId: string }; ownerId: string } | Response> {
+  const row = await getHostedInstance(env.DB, instanceId);
+  if (!row) return jsonResponse({ ok: false, error: 'インスタンスが見つかりません。' }, 404);
+  const url = new URL(request.url);
+  const accessKey = String(accessKeyRaw || url.searchParams.get('k') || '').trim();
+  if (!accessKey) return jsonResponse({ ok: false, error: 'アクセス鍵（k）が必要です。' }, 401);
+  const creds = await unlockHostedCredentials(row, accessKey);
+  if (!creds) return jsonResponse({ ok: false, error: 'アクセス鍵が正しくありません。' }, 401);
+  return { creds, ownerId: hostedOwnerId(instanceId) };
+}
+
+async function handleHostedPatterns(request: Request, env: Env, instanceId: string): Promise<Response> {
+  const unlocked = await resolveHostedAccess(request, env, instanceId);
+  if (unlocked instanceof Response) return unlocked;
+  const rows = await ensureDefaultPatterns(env.DB, unlocked.ownerId, 'free');
+  return jsonResponse({
+    patterns: rows.map((r) => ({ label: r.label, arrival: r.arrival_text, id: String(r.id) })),
+    patternLimit: FREE_PATTERN_LIMIT
+  });
+}
+
+async function handleHostedSend(request: Request, env: Env, instanceId: string): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+
+  const unlocked = await resolveHostedAccess(request, env, instanceId, String(body.accessKey || ''));
+  if (unlocked instanceof Response) return unlocked;
+
+  const count = await getMonthlySendCount(env.DB, unlocked.ownerId);
+  if (count >= FREE_MONTHLY_SEND_LIMIT) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: `月間送信上限（${FREE_MONTHLY_SEND_LIMIT}通）に達しました。PCの Setup App で自分のクラウドに移すと制限を外せます。`
+      },
+      402
+    );
+  }
+
+  const userPatterns = await ensureDefaultPatterns(env.DB, unlocked.ownerId, 'free');
+  const patterns = limitPatternsForPlan(userPatterns, 'free').map((p, i) => ({
+    id: String(p.id),
+    label: p.label,
+    arrival: p.arrival_text,
+    index: i
+  }));
+
+  const patternIndex = Number(body.patternIndex);
+  const dinnerKeyRaw = String(body.dinnerKey ?? '');
+  const hasSchedule = coerceBool(body.hasSchedule);
+  const scheduleTime = String(body.scheduleTime ?? '').trim();
+  const scheduleDetail = String(body.scheduleDetail ?? '').trim();
+  const situationKey = String(body.situationKey ?? 'none');
+  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'random'));
+  const messageMode = resolveMessageMode(hasSchedule);
+
+  if (!Number.isInteger(patternIndex) || patternIndex < 0 || patternIndex >= patterns.length) {
+    return jsonResponse({ ok: false, error: '到着パターンが不正です。' }, 400);
+  }
+  if (!Object.prototype.hasOwnProperty.call(DINNER_LABELS, dinnerKeyRaw)) {
+    return jsonResponse({ ok: false, error: '夕飯オプションが不正です。' }, 400);
+  }
+  const dinnerKey = normalizeDinnerKey(dinnerKeyRaw);
+  if (!Object.prototype.hasOwnProperty.call(SITUATION_TITLES, situationKey)) {
+    return jsonResponse({ ok: false, error: '状態の選択が不正です。' }, 400);
+  }
+  if (hasSchedule && situationKey !== 'none') {
+    return jsonResponse({ ok: false, error: '予定ありのときは状態を選べません。' }, 400);
+  }
+  if (hasSchedule && (!scheduleTime || !scheduleDetail)) {
+    return jsonResponse({ ok: false, error: '予定の時間と内容を入力してください。' }, 400);
+  }
+
+  const pattern = patterns[patternIndex]!;
+  const dinnerLine = DINNER_LABELS[dinnerKey];
+  const text = buildMessageText({
+    messageMode,
+    arrival: pattern.arrival,
+    dinnerLine,
+    scheduleTime,
+    scheduleDetail,
+    situationKey
+  });
+  const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
+  const lineRes = await linePushWithToken(unlocked.creds.toId, messages, unlocked.creds.token);
+  const logBase = {
+    toId: unlocked.creds.toId,
+    patternId: pattern.id,
+    patternLabel: pattern.label,
+    arrival: pattern.arrival,
+    dinnerKey,
+    dinnerLabel: dinnerLine,
+    hasSchedule,
+    scheduleTime,
+    scheduleDetail,
+    sentText: text + '\n[style:' + styleUsed + '][hosted:' + instanceId + ']',
+    messageMode
+  };
+
+  if (lineRes.ok) {
+    await incrementMonthlySendCount(env.DB, unlocked.ownerId);
+    await appendLog(env, { status: 'SUCCESS', ...logBase, errorMessage: '' });
+    return jsonResponse({ ok: true, notifyStyle: styleUsed });
+  }
+
+  const errMsg = `LINE API エラー (${lineRes.status}): ${lineRes.body}`;
+  await appendLog(env, { status: 'FAILED', ...logBase, errorMessage: errMsg });
+  return jsonResponse({ ok: false, error: errMsg }, 502);
+}
 
 async function handleGetPatterns(request: Request, env: Env): Promise<Response> {
   const user = await resolveUser(request, env);

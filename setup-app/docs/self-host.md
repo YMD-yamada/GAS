@@ -60,7 +60,16 @@ npm start
 題名・夕飯・予定の内容は送信のたびに画面で選びます。
 
 紹介用 LP（友人に渡すURL）: **`https://line-notification-home.ymd-hude.workers.dev/share`**  
-お試し: `https://line-notification-home.ymd-hude.workers.dev/demo`
+お試し: `https://line-notification-home.ymd-hude.workers.dev/demo`  
+**スマホ専用セットアップ:** `https://line-notification-home.ymd-hude.workers.dev/m/setup`
+
+## スマホしかない場合
+
+PCの Setup App が使えなくても、`/m/setup` から自分の Messaging API トークンを登録できます。
+
+- 作者の公式 LINE には乗りません（各自チャネルのトークンで送信）
+- 発行された **鍵つきURLをブックマーク**（紛失すると送信不可）
+- 月間送信には無料上限あり。本格運用はあとから PC Setup / 自分の Cloudflare へ移行推奨
 
 ## 送信先 ID の取り方 {#destination}
 
