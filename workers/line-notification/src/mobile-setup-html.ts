@@ -70,6 +70,11 @@ export const MOBILE_SETUP_HTML = `<!DOCTYPE html>
     <div class="steps" id="stepNav" aria-label="手順"></div>
     <div id="panel"></div>
     <p class="foot"><a href="/share">紹介に戻る</a> · <a href="/demo">お試し</a> · PC向けは Setup App</p>
+    <p class="foot" style="margin-top:0.55rem">
+      <a href="https://ymd-portfolio-site.pages.dev/legal/privacy.html" rel="noopener">プライバシー</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/terms.html" rel="noopener">利用規約</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/support.html" rel="noopener">サポート</a>
+    </p>
   </div>
   <script>
     var step = 1;

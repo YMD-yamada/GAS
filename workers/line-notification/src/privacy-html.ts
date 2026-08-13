@@ -38,8 +38,19 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
     <h2 class="h6 fw-bold mt-4">6. 免責</h2>
     <p class="small">LINE・Cloudflare 等の仕様変更や通信障害により通知が届かない場合があります。本サービスの利用により生じた損害について、運営者は責任を負いません。</p>
 
-    <p class="small text-muted mt-4">最終更新: 2026-07-08</p>
-    <p class="mb-0"><a href="/about">サービス紹介に戻る</a> · <a href="/">アプリを開く</a></p>
+    <h2 class="h6 fw-bold mt-4">7. 公開範囲</h2>
+    <p class="small">
+      第三者向けの入口は <a href="/share">紹介ページ</a>・お試し・自分用セットアップです。
+      作者個人の送信画面（トップ）は公開利用の対象ではありません。
+    </p>
+    <p class="small">共通法務:
+      <a href="https://ymd-portfolio-site.pages.dev/legal/privacy.html" rel="noopener">プライバシー</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/terms.html" rel="noopener">利用規約</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/support.html" rel="noopener">サポート</a>
+    </p>
+
+    <p class="small text-muted mt-4">最終更新: 2026-08-13</p>
+    <p class="mb-0"><a href="/share">紹介ページに戻る</a> · <a href="/about">説明</a></p>
   </div>
 </body>
 </html>`;

@@ -39,7 +39,13 @@ export const ABOUT_HTML = `<!DOCTYPE html>
     <p class="text-center small text-muted">
       <a href="/share">紹介</a> ·
       <a href="/demo">お試し</a> ·
+      <a href="/m/setup">スマホではじめる</a> ·
       <a href="/privacy">プライバシー</a>
+    </p>
+    <p class="text-center small text-muted mt-2">
+      <a href="https://ymd-portfolio-site.pages.dev/legal/privacy.html" rel="noopener">共通プライバシー</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/terms.html" rel="noopener">利用規約</a> ·
+      <a href="https://ymd-portfolio-site.pages.dev/legal/support.html" rel="noopener">サポート</a>
     </p>
   </div>
 </body>

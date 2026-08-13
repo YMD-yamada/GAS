@@ -153,6 +153,16 @@ export const SHARE_HTML = `<!DOCTYPE html>
     }
     .foot { text-align: center; margin-top: 1.4rem; font-size: 0.82rem; color: var(--muted); }
     .foot a { color: var(--accent); }
+    .app-legal {
+      margin-top: 1.1rem;
+      padding-top: 0.85rem;
+      border-top: 1px dashed var(--line);
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .app-legal a { color: var(--accent); }
     @media (max-width: 420px) {
       .styles { grid-template-columns: 1fr; }
     }
@@ -273,10 +283,18 @@ export const SHARE_HTML = `<!DOCTYPE html>
 
     <p class="foot">
       <a href="/demo">お試し</a> ·
-      <a href="/settings">時間の変え方</a> ·
+      <a href="/m/setup">スマホではじめる</a> ·
       <a href="/about">説明</a> ·
       <a href="/privacy">プライバシー</a>
     </p>
+    <footer class="app-legal">
+      本アプリは
+      <a href="https://ymd-portfolio-site.pages.dev/legal/privacy.html" rel="noopener">プライバシーポリシー</a>
+      ・
+      <a href="https://ymd-portfolio-site.pages.dev/legal/terms.html" rel="noopener">利用規約</a>
+      に従って公開しています。
+      <a href="https://ymd-portfolio-site.pages.dev/legal/support.html" rel="noopener">サポート</a>
+    </footer>
   </div>
   <script>
     document.getElementById('btnCopy').addEventListener('click', function () {
