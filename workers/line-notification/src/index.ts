@@ -112,10 +112,59 @@ const SCHEMA_0006 = [
   `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`
 ];
 let schemaReady = false;
+let schemaError = '';
 async function ensureSchema(env: Env): Promise<void> {
   if (schemaReady) return;
-  await env.DB.batch(SCHEMA_0006.map((sql) => env.DB.prepare(sql)));
-  schemaReady = true;
+  const errors: string[] = [];
+  for (const sql of SCHEMA_0006) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  schemaError = errors.join(' / ');
+  schemaReady = errors.length === 0;
+}
+
+/** 状態の確認（秘密は出さない）。スマホで開いて、つながり具合を見るため */
+async function handleHealth(env: Env): Promise<Response> {
+  const toId = String(env.LINE_TO_ID || '');
+  const check = async (sql: string) => {
+    try {
+      await env.DB.prepare(sql).first();
+      return 'ok';
+    } catch (err) {
+      return 'NG: ' + (err instanceof Error ? err.message : String(err)).slice(0, 120);
+    }
+  };
+  let lastWebhook = '';
+  let lastWebhookError = '';
+  try {
+    lastWebhook = (await kvGet(env.DB, 'last_webhook_at')) || 'まだ届いていません';
+    lastWebhookError = (await kvGet(env.DB, 'last_webhook_error')) || 'なし';
+  } catch {
+    // 表が無いとき
+  }
+  return jsonResponse({
+    ok: true,
+    worker: 'ok',
+    lineToken: env.LINE_CHANNEL_ACCESS_TOKEN ? 'あり' : 'なし',
+    lineSecret: env.LINE_CHANNEL_SECRET ? 'あり（署名を確認する）' : 'なし（署名を確認しない）',
+    sendTo: toId.startsWith('C') ? 'グループ' : toId.startsWith('U') ? '個人' : toId.startsWith('R') ? '複数人トーク' : '未設定',
+    logViewerIds: env.LOG_VIEWER_IDS ? 'あり' : 'なし',
+    ownerRegistered: (await kvGet(env.DB, OWNER_LINE_KEY)) ? 'はい' : 'まだ',
+    lastWebhook,
+    lastWebhookError,
+    schemaError: schemaError || 'なし',
+    tables: {
+      app_kv: await check('SELECT 1 FROM app_kv LIMIT 1'),
+      passkeys: await check('SELECT 1 FROM passkeys LIMIT 1'),
+      register_tokens: await check('SELECT 1 FROM register_tokens LIMIT 1'),
+      owner_settings: await check('SELECT 1 FROM owner_settings LIMIT 1'),
+      notification_log_owner: await check('SELECT owner_id FROM notification_log LIMIT 1')
+    }
+  });
 }
 
 const OWNER_LINE_KEY = 'owner_line_user_id';
@@ -139,6 +188,9 @@ export default {
     const url = new URL(request.url);
     await ensureSchema(env);
 
+    if (request.method === 'GET' && url.pathname === '/health') {
+      return handleHealth(env);
+    }
     // ---- パスキー ----
     if (request.method === 'GET' && url.pathname === '/login') {
       return htmlResponse(LOGIN_HTML);
@@ -1125,7 +1177,14 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   if (env.LINE_CHANNEL_SECRET) {
     const sig = request.headers.get('x-line-signature');
     const ok = await verifyLineSignature(rawBody, sig, env.LINE_CHANNEL_SECRET);
-    if (!ok) return new Response('Unauthorized', { status: 401 });
+    if (!ok) {
+      try {
+        await kvSet(env.DB, 'last_webhook_error', new Date().toISOString() + ' 署名が合いません（LINE_CHANNEL_SECRET を確認）');
+      } catch {
+        // 何もしない
+      }
+      return new Response('Unauthorized', { status: 401 });
+    }
   }
 
   let data: { events?: unknown[] };
@@ -1133,6 +1192,12 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
     data = JSON.parse(rawBody) as { events?: unknown[] };
   } catch {
     return new Response('OK');
+  }
+  try {
+    const n = Array.isArray(data.events) ? data.events.length : 0;
+    await kvSet(env.DB, 'last_webhook_at', new Date().toISOString() + '（' + n + '件）');
+  } catch {
+    // 何もしない
   }
 
   const events = Array.isArray(data.events) ? data.events : [];
@@ -1145,8 +1210,22 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
         const handled = await handleOwnerCommand(ev, token, env);
         if (!handled) await handleDirectLogRequest(ev, token, env);
         await handleGroupLinkEvent(ev, env);
-      } catch {
-        // 1件の失敗で他のイベントと LINE への 200 応答を止めない
+      } catch (err) {
+        // 1件の失敗で他のイベントと LINE への 200 応答を止めない。原因は /health と本人への返信で分かるように
+        const msg = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+        try {
+          await kvSet(env.DB, 'last_webhook_error', new Date().toISOString() + ' ' + msg);
+        } catch {
+          // 何もしない
+        }
+        const e = ev as { replyToken?: string; source?: { type?: string } };
+        if (e.replyToken && e.source?.type === 'user') {
+          try {
+            await lineReplyMessages(e.replyToken, [{ type: 'text', text: '⚠️ うまく処理できませんでした: ' + msg }], token);
+          } catch {
+            // 何もしない
+          }
+        }
       }
     }
     const src = (ev as { source?: { type?: string; groupId?: string; userId?: string } }).source;
