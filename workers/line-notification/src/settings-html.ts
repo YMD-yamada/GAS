@@ -79,11 +79,25 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     <select class="form-select" id="defStyle" style="max-width:240px"></select>
     <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="btnResetText">文言を最初の状態に戻す</button>
 
+    <hr class="my-4" />
+    <p class="small fw-semibold mb-1">定時に LINE で聞いてもらう</p>
+    <p class="hint">決めた時刻に、ボットから「今日は何時ごろ帰りますか？」が届きます。ボタンを2回押すだけで家族に送られます（画面を開かなくてよい）。いつでも LINE で「帰る」と送っても同じボタンが出ます。</p>
+    <div class="form-check form-switch mb-2">
+      <input class="form-check-input" type="checkbox" id="remOn" />
+      <label class="form-check-label" for="remOn">定時に聞いてもらう</label>
+    </div>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+      <input type="time" class="form-control" id="remTime" style="max-width:140px" value="17:30" />
+      <div id="remDays" class="d-flex gap-1 flex-wrap"></div>
+    </div>
+    <p class="hint mt-2">はじめて使うときは、LINE のボットに「パスキー登録」と送ったことがある必要があります（送り先の確認のため）。</p>
+
     <div class="d-grid gap-2 mt-3">
       <button type="button" class="btn btn-success" id="btnSave">保存する</button>
       <a class="btn btn-outline-primary" href="/demo">お試し画面で確認</a>
       <a class="btn btn-outline-secondary" href="/">本番の送信画面へ</a>
       <a class="btn btn-link" href="/share">紹介ページへ</a>
+      <a class="btn btn-link text-secondary" href="/logout">この端末からログアウト</a>
     </div>
     <p class="msg" id="msg"></p>
   </div>
@@ -226,6 +240,13 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
         return pairRow('din', k, v.chip, v.text, 16, 30);
       }).join('');
       defStyle.value = custom.defaultStyle || 'random';
+      var rem = custom.reminder || { enabled: false, time: '17:30', days: [1, 2, 3, 4, 5] };
+      document.getElementById('remOn').checked = !!rem.enabled;
+      document.getElementById('remTime').value = rem.time || '17:30';
+      document.getElementById('remDays').innerHTML = ['日', '月', '火', '水', '木', '金', '土'].map(function (w, i) {
+        var on = (rem.days || []).indexOf(i) >= 0;
+        return '<label class="btn btn-sm btn-outline-success' + '"><input type="checkbox" class="form-check-input me-1" data-day="' + i + '"' + (on ? ' checked' : '') + ' />' + w + '</label>';
+      }).join('');
     }
 
     function readCustom() {
@@ -236,6 +257,13 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
         if (g === 'din') custom.dinner[k][f === 'a' ? 'chip' : 'text'] = inp.value;
       });
       custom.defaultStyle = defStyle.value;
+      custom.reminder = {
+        enabled: document.getElementById('remOn').checked,
+        time: document.getElementById('remTime').value || '17:30',
+        days: Array.prototype.map.call(document.querySelectorAll('[data-day]:checked'), function (el) {
+          return Number(el.getAttribute('data-day'));
+        })
+      };
       return custom;
     }
 
@@ -272,7 +300,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 
     document.getElementById('btnResetText').addEventListener('click', function () {
       if (!custom) return;
-      custom = { situations: {}, dinner: {}, defaultStyle: 'random' };
+      custom = { situations: {}, dinner: {}, defaultStyle: 'random', reminder: custom.reminder };
       fetch('/api/personal/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },

@@ -8,6 +8,8 @@ export type OwnerSettings = {
   dinner: { home: { chip: string; text: string }; none: { chip: string; text: string } };
   /** 通知の見た目の既定 */
   defaultStyle: NotifyStyleId;
+  /** 定時に LINE で「何時に帰る？」を届ける（作者用） */
+  reminder: { enabled: boolean; time: string; days: number[] };
 };
 
 export const SITUATION_KEYS = ['none', 'overtime', 'late', 'drinking', 'errand'] as const;
@@ -31,7 +33,8 @@ export function defaultOwnerSettings(): OwnerSettings {
       home: { chip: '家で食べる', text: DINNER_LABELS.home },
       none: { chip: 'いらない（外で食べる）', text: DINNER_LABELS.none }
     },
-    defaultStyle: 'random'
+    defaultStyle: 'random',
+    reminder: { enabled: false, time: '17:30', days: [1, 2, 3, 4, 5] }
   };
 }
 
@@ -70,6 +73,20 @@ export function normalizeOwnerSettings(raw: unknown): OwnerSettings {
     };
   }
   base.defaultStyle = normalizeNotifyStyle(String(src.defaultStyle ?? 'random'));
+  const rem = (src.reminder && typeof src.reminder === 'object' ? src.reminder : {}) as {
+    enabled?: unknown;
+    time?: unknown;
+    days?: unknown;
+  };
+  const time = String(rem.time ?? '');
+  const days = Array.isArray(rem.days)
+    ? Array.from(new Set(rem.days.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort()
+    : base.reminder.days;
+  base.reminder = {
+    enabled: rem.enabled === true,
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : base.reminder.time,
+    days
+  };
   return base;
 }
 
