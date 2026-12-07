@@ -19,3 +19,7 @@ binding = "DB"
 database_name = "line-notification-log"
 database_id = "a1e04781-430f-4773-959c-b583ef069a8a"
 migrations_dir = "migrations"
+
+# 定時のお知らせ（LINE の「何時に帰る？」と /app の通知）を5分ごとに確認
+[triggers]
+crons = ["*/5 * * * *"]

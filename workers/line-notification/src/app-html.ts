@@ -31,7 +31,7 @@ export const APP_HTML = `<!DOCTYPE html>
   .chips { display:flex; flex-wrap:wrap; gap:8px; }
   .chip { border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:9px 14px; font-size:14px; color:var(--ink); }
   .chip.on { border-color:var(--main); background:var(--main2); color:#134e4a; font-weight:700; }
-  input[type=text], textarea, select { width:100%; border:1.5px solid var(--line); border-radius:10px; padding:10px; font-size:15px; font-family:inherit; background:#fff; }
+  input[type=text], input[type=time], textarea, select { width:100%; border:1.5px solid var(--line); border-radius:10px; padding:10px; font-size:15px; font-family:inherit; background:#fff; }
   .hint { font-size:12px; color:var(--sub); margin:6px 0 0; }
   .dock { position:fixed; left:0; right:0; bottom:0; background:rgba(255,255,255,.97); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
   .dock-in { max-width:520px; margin:0 auto; }
@@ -140,6 +140,20 @@ export const APP_HTML = `<!DOCTYPE html>
       <div id="setDin"></div>
       <button class="btn btn-sub" id="btnAddDin">＋ 行を足す</button>
     </div>
+    <div class="card" id="remCard">
+      <p class="label">毎日のお知らせ</p>
+      <p class="hint" style="margin:0 0 8px">決めた時刻に、このスマホへ「そろそろ帰る連絡を」と通知が届きます。押すとこの画面が開きます。</p>
+      <div class="row" style="align-items:center;flex-wrap:wrap">
+        <input type="time" id="remTime" value="17:30" style="width:130px" />
+        <div class="chips" id="remDays"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn btn-main" id="btnRemOn" style="flex:1">お知らせをオンにする</button>
+        <button class="btn btn-sub hide" id="btnRemOff">オフ</button>
+      </div>
+      <p class="hint" id="remState"></p>
+      <p class="hint">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</p>
+    </div>
     <div class="card">
       <p class="label">最後に付ける一言（なくてもOK）</p>
       <input type="text" id="setSign" maxlength="30" placeholder="例：— パパより" />
@@ -148,7 +162,7 @@ export const APP_HTML = `<!DOCTYPE html>
     <p class="hint" style="text-align:center"><button class="btn btn-sub" id="btnResetSet" style="margin-top:8px">最初の状態に戻す</button></p>
     <div class="card note">
       <b>このアプリについて</b><br />
-      登録・ログインはいりません。設定と記録はこのスマホのブラウザの中だけに保存され、作者を含めて誰にも送られません。ネットがなくても開けます（送るときは LINE を使います）。<br />
+      登録・ログインはいりません。設定と記録はこのスマホのブラウザの中だけに保存され、作者を含めて誰にも送られません（「毎日のお知らせ」をオンにしたときだけ、通知の宛先と時刻をサーバーに置きます）。ネットがなくても開けます（送るときは LINE を使います）。<br />
       LINE で自動送信・LINE からのグラフ返信までしたい人は、<a href="/share">上級者向けの自分専用ボット</a>もあります。<br />
       <a href="/privacy">プライバシーと利用規約</a>
     </div>
@@ -412,6 +426,64 @@ export const APP_HTML = `<!DOCTYPE html>
     settings = clone(DEFAULTS); save(KEY_SET, settings); draft = clone(settings); renderSet(); renderSend(); toast('最初の状態に戻しました');
   };
 
+  // ---------- 毎日のお知らせ ----------
+  var KEY_REM = 'okaeri_app_reminder_v1';
+  var rem = load(KEY_REM, { on: false, time: '17:30', days: [1, 2, 3, 4, 5] });
+  function renderRem() {
+    $('remTime').value = rem.time;
+    $('remDays').innerHTML = WEEK.map(function (w, i) {
+      return '<button class="chip' + (rem.days.indexOf(i) >= 0 ? ' on' : '') + '" data-rd="' + i + '" style="padding:7px 10px">' + w + '</button>';
+    }).join('');
+    Array.prototype.forEach.call($('remDays').querySelectorAll('[data-rd]'), function (b) {
+      b.onclick = function () {
+        var d = parseInt(b.getAttribute('data-rd'), 10); var at = rem.days.indexOf(d);
+        if (at >= 0) rem.days.splice(at, 1); else rem.days.push(d);
+        renderRem();
+      };
+    });
+    $('btnRemOn').textContent = rem.on ? '時刻・曜日を保存' : 'お知らせをオンにする';
+    $('btnRemOff').classList.toggle('hide', !rem.on);
+    $('remState').textContent = rem.on ? '✅ ' + rem.time + ' に、選んだ曜日にお知らせします' : '';
+  }
+  function keyToBytes(s) {
+    var b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+    var a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a;
+  }
+  function postJson(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || '失敗しました'); return j; });
+  }
+  $('btnRemOn').onclick = function () {
+    rem.time = $('remTime').value || '17:30';
+    if (!rem.days.length) { toast('曜日を1つ以上選んでください'); return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
+      toast('この開き方ではお知らせが使えません。ホーム画面に追加したアプリから開いてください'); return;
+    }
+    var reg;
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') throw new Error('通知が許可されませんでした。端末の設定で通知を許可してください');
+      return navigator.serviceWorker.register('/app-sw.js');
+    }).then(function () { return navigator.serviceWorker.ready; })
+      .then(function (r) { reg = r; return fetch('/api/push/key').then(function (x) { return x.json(); }); })
+      .then(function (k) {
+        return reg.pushManager.getSubscription().then(function (sub) {
+          return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyToBytes(k.publicKey) });
+        });
+      })
+      .then(function (sub) { return postJson('/api/push/subscribe', { endpoint: sub.endpoint, time: rem.time, days: rem.days }); })
+      .then(function () { rem.on = true; save(KEY_REM, rem); renderRem(); toast('お知らせをオンにしました'); })
+      .catch(function (e) { toast(String((e && e.message) || e)); });
+  };
+  $('btnRemOff').onclick = function () {
+    navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); })
+      .then(function (sub) {
+        if (!sub) return;
+        return postJson('/api/push/unsubscribe', { endpoint: sub.endpoint }).then(function () { return sub.unsubscribe(); });
+      })
+      .then(function () { rem.on = false; save(KEY_REM, rem); renderRem(); toast('お知らせをオフにしました'); })
+      .catch(function (e) { toast(String((e && e.message) || e)); });
+  };
+
   // ---------- タブ ----------
   Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
     b.onclick = function () {
@@ -420,7 +492,7 @@ export const APP_HTML = `<!DOCTYPE html>
       ['send', 'log', 'set'].forEach(function (n) { $('tab-' + n).classList.toggle('hide', n !== t); });
       $('dock').classList.toggle('hide', t !== 'send');
       if (t === 'log') renderLog();
-      if (t === 'set') { draft = clone(settings); renderSet(); }
+      if (t === 'set') { draft = clone(settings); renderSet(); renderRem(); }
       window.scrollTo(0, 0);
     };
   });
@@ -434,7 +506,7 @@ export const APP_HTML = `<!DOCTYPE html>
 </html>
 `;
 
-export const APP_SW_JS = `const CACHE = 'okaeri-app-v1';
+export const APP_SW_JS = `const CACHE = 'okaeri-app-v2';
 const FILES = ['/app', '/app.webmanifest', '/app-icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -442,6 +514,29 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+  );
+});
+// 決めた時刻のお知らせ（中身なしのプッシュ）
+self.addEventListener('push', (e) => {
+  e.waitUntil(
+    self.registration.showNotification('おかえり連絡', {
+      body: 'そろそろ帰る時間です。タップして家族に連絡しましょう',
+      icon: '/app-icon.svg',
+      tag: 'okaeri-remind',
+      renotify: true,
+      data: { url: '/app' }
+    })
+  );
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (new URL(c.url).pathname === '/app' && 'focus' in c) return c.focus();
+      }
+      return self.clients.openWindow('/app');
+    })
   );
 });
 // 画面はネット優先・つながらなければ保存した画面を出す（ネットなしでも開ける）

@@ -48,6 +48,21 @@ import {
   upsertUser
 } from './tenant';
 import { buildChartMessage, type ChartLogRow } from './log-chart';
+import { jstNow, kvGet, kvSet, parseHm } from './kv';
+import { LOGIN_HTML } from './login-html';
+import {
+  authenticationOptions,
+  authenticationVerify,
+  cleanupAuth,
+  clearSessionCookie,
+  createRegisterToken,
+  createSessionCookie,
+  endSession,
+  hasValidSession,
+  registrationOptions,
+  registrationVerify
+} from './passkey';
+import { deleteSubscription, saveSubscription, sendDuePushes, vapidPublicKey } from './webpush';
 import {
   getOwnerSettings,
   notifyStyleChoices,
@@ -86,9 +101,74 @@ type LogRow = {
   message_mode: string | null;
 };
 
+/** 0006 の表は実行時にも用意する（Actions のマイグレーションが動かなくても守りが効くように） */
+const SCHEMA_0006 = [
+  `CREATE TABLE IF NOT EXISTS app_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL DEFAULT 0, transports TEXT, label TEXT, created_at TEXT NOT NULL, last_used_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS auth_challenges (id TEXT PRIMARY KEY, kind TEXT NOT NULL, challenge TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS register_tokens (token_hash TEXT PRIMARY KEY, line_user_id TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, remind_time TEXT NOT NULL, days TEXT NOT NULL, last_sent_date TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`
+];
+let schemaReady = false;
+async function ensureSchema(env: Env): Promise<void> {
+  if (schemaReady) return;
+  await env.DB.batch(SCHEMA_0006.map((sql) => env.DB.prepare(sql)));
+  schemaReady = true;
+}
+
+const OWNER_LINE_KEY = 'owner_line_user_id';
+
+/** 作者用の画面と API はパスキーのログインが必要 */
+async function requireOwner(request: Request, env: Env, url: URL, kind: 'page' | 'api'): Promise<Response | null> {
+  if (await hasValidSession(request, env.DB)) return null;
+  if (kind === 'api') return jsonResponse({ ok: false, error: 'ログインが必要です。画面を開き直してパスキーでログインしてください。' }, 401);
+  return new Response(null, {
+    status: 302,
+    headers: { Location: '/login?next=' + encodeURIComponent(url.pathname) }
+  });
+}
+
 export default {
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduled(env));
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    await ensureSchema(env);
+
+    // ---- パスキー ----
+    if (request.method === 'GET' && url.pathname === '/login') {
+      return htmlResponse(LOGIN_HTML);
+    }
+    if (request.method === 'GET' && url.pathname === '/logout') {
+      await endSession(request, env.DB);
+      return new Response(null, { status: 302, headers: { Location: '/login', 'Set-Cookie': clearSessionCookie() } });
+    }
+    if (request.method === 'POST' && url.pathname.startsWith('/api/passkey/')) {
+      return handlePasskeyApi(request, env, url);
+    }
+    // ---- /app のお知らせ ----
+    if (request.method === 'GET' && url.pathname === '/api/push/key') {
+      return jsonResponse({ ok: true, publicKey: await vapidPublicKey(env.DB) });
+    }
+    if (request.method === 'POST' && (url.pathname === '/api/push/subscribe' || url.pathname === '/api/push/unsubscribe')) {
+      return handlePushApi(request, env, url.pathname.endsWith('unsubscribe'));
+    }
+    // ---- 作者用の画面と API はログインが必要 ----
+    {
+      const p = url.pathname;
+      const ownerPage = request.method === 'GET' && (p === '/' || p === '/settings');
+      const ownerApi =
+        p.startsWith('/api/personal/') ||
+        ((p === '/api/send' || p === '/api/patterns') && !request.headers.get('authorization'));
+      if (ownerPage || ownerApi) {
+        const blocked = await requireOwner(request, env, url, ownerPage ? 'page' : 'api');
+        if (blocked) return blocked;
+      }
+    }
 
     if (request.method === 'GET' && url.pathname === '/') {
       return htmlResponse(PAGE_HTML);
@@ -203,6 +283,291 @@ export default {
     return new Response('Not Found', { status: 404 });
   }
 };
+
+async function handlePasskeyApi(request: Request, env: Env, url: URL): Promise<Response> {
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    // 空でもよい
+  }
+  const rpID = url.hostname;
+  const origin = url.origin;
+  try {
+    if (url.pathname === '/api/passkey/register/options') {
+      const options = await registrationOptions(env.DB, String(body.t || ''), rpID);
+      if (!options) return jsonResponse({ ok: false, error: 'リンクの期限が切れているか、使用済みです。' }, 400);
+      return jsonResponse({ ok: true, options });
+    }
+    if (url.pathname === '/api/passkey/register/verify') {
+      const ok = await registrationVerify(env.DB, String(body.t || ''), body.response, origin, rpID, String(body.label || ''));
+      if (!ok) return jsonResponse({ ok: false, error: 'パスキーを作れませんでした。' }, 400);
+      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': await createSessionCookie(env.DB) });
+    }
+    if (url.pathname === '/api/passkey/login/options') {
+      const out = await authenticationOptions(env.DB, rpID);
+      return jsonResponse({ ok: true, id: out.id, options: out.options });
+    }
+    if (url.pathname === '/api/passkey/login/verify') {
+      const ok = await authenticationVerify(env.DB, String(body.id || ''), body.response as { id?: string }, origin, rpID);
+      if (!ok) return jsonResponse({ ok: false, error: 'ログインできませんでした。この端末にパスキーがない場合は、LINE で「パスキー登録」と送ってください。' }, 401);
+      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': await createSessionCookie(env.DB) });
+    }
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+  return jsonResponse({ ok: false, error: 'not found' }, 404);
+}
+
+async function handlePushApi(request: Request, env: Env, unsubscribe: boolean): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+  const endpoint = String(body.endpoint || '');
+  if (unsubscribe) {
+    await deleteSubscription(env.DB, endpoint);
+    return jsonResponse({ ok: true });
+  }
+  const days = Array.isArray(body.days) ? body.days.map((d) => Number(d)) : [];
+  const err = await saveSubscription(env.DB, { endpoint, time: String(body.time || ''), days });
+  if (err) return jsonResponse({ ok: false, error: err }, 400);
+  return jsonResponse({ ok: true });
+}
+
+async function runScheduled(env: Env): Promise<void> {
+  await ensureSchema(env);
+  await cleanupAuth(env.DB);
+  try {
+    await sendOwnerReminder(env);
+  } catch {
+    // 次の回に任せる
+  }
+  try {
+    await sendDuePushes(env.DB, 'https://line-notification-home.ymd-hude.workers.dev');
+  } catch {
+    // 次の回に任せる
+  }
+}
+
+/** 定時に、持ち主の LINE へ「何時に帰る？」をボタン付きで送る（1日1回） */
+async function sendOwnerReminder(env: Env, now = new Date()): Promise<void> {
+  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
+  if (!token) return;
+  const settings = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  const r = settings.reminder;
+  if (!r.enabled) return;
+  const t = parseHm(r.time);
+  const j = jstNow(now);
+  if (t === null || !r.days.includes(j.weekday)) return;
+  if (j.minutes < t || j.minutes >= t + 120) return;
+  if ((await kvGet(env.DB, 'owner_reminder_last')) === j.date) return;
+  const ownerLineId = await kvGet(env.DB, OWNER_LINE_KEY);
+  if (!ownerLineId) return;
+  await kvSet(env.DB, 'owner_reminder_last', j.date);
+  const patterns = await getPersonalPatterns(env.DB);
+  await linePush(ownerLineId, [arrivalQuestion(patterns, 'おつかれさまです。今日は何時ごろ帰りますか？')], token);
+}
+
+function arrivalQuestion(patterns: { label: string; arrival: string }[], text: string): unknown {
+  const items = patterns.slice(0, 12).map((p, i) => ({
+    type: 'action',
+    action: {
+      type: 'postback',
+      label: p.arrival.slice(0, 20),
+      data: 'kitaku|a|' + i,
+      displayText: p.arrival + 'に帰る'
+    }
+  }));
+  items.push({
+    type: 'action',
+    action: { type: 'postback', label: '今日は送らない', data: 'kitaku|skip', displayText: '今日は送らない' }
+  });
+  return { type: 'text', text, quickReply: { items } };
+}
+
+/** 「パスキー登録」「帰る」と、ボタン（postback）の処理。持ち主だけ */
+async function handleOwnerCommand(event: unknown, token: string, env: Env): Promise<boolean> {
+  const ev = event as {
+    type?: string;
+    source?: { type?: string; userId?: string };
+    message?: { type?: string; text?: string };
+    postback?: { data?: string };
+    replyToken?: string;
+  };
+  if (!ev.source || ev.source.type !== 'user' || !ev.source.userId || !ev.replyToken) return false;
+  const userId = ev.source.userId;
+  const text = ev.type === 'message' && ev.message?.type === 'text' ? String(ev.message.text || '').replace(/\s+/g, '') : '';
+  const data = ev.type === 'postback' ? String(ev.postback?.data || '') : '';
+  const isRegister = text === 'パスキー登録' || text === 'パスキー' || text === 'ログイン';
+  const isGoHome = text === '帰る' || text === 'かえる' || text === '帰宅' || text === '帰ります';
+  if (!isRegister && !isGoHome && !data.startsWith('kitaku|')) return false;
+
+  const reply = (messages: unknown[]) => lineReplyMessages(ev.replyToken!, messages, token);
+  let owner = await kvGet(env.DB, OWNER_LINE_KEY);
+
+  if (isRegister) {
+    if (!owner) {
+      // 最初の1人だけ、家族グループのメンバーなら持ち主になれる
+      if (!(await canViewLogs(userId, env, token))) {
+        await reply([{ type: 'text', text: 'この操作は持ち主だけができます。' }]);
+        return true;
+      }
+      await kvSet(env.DB, OWNER_LINE_KEY, userId);
+      owner = userId;
+    }
+    if (owner !== userId) {
+      await reply([{ type: 'text', text: 'この操作は持ち主だけができます。' }]);
+      return true;
+    }
+    const t = await createRegisterToken(env.DB, userId);
+    const base = 'https://line-notification-home.ymd-hude.workers.dev';
+    await reply([
+      {
+        type: 'text',
+        text:
+          '🔑 パスキーを作るリンクです（15分・1回だけ）。\nパスキーを作りたい端末（スマホ・PC）のブラウザで開いてください。PCで使うときは、このリンクをPCに送ってから開きます。\n' +
+          base +
+          '/login?t=' +
+          encodeURIComponent(t)
+      }
+    ]);
+    return true;
+  }
+
+  if (!owner || owner !== userId) {
+    if (isGoHome) return false; // 持ち主以外の「帰る」は無視
+    await reply([{ type: 'text', text: 'このボタンは持ち主だけが使えます。' }]);
+    return true;
+  }
+
+  const patterns = await getPersonalPatterns(env.DB);
+  if (isGoHome) {
+    await reply([arrivalQuestion(patterns, '何時ごろ帰りますか？')]);
+    return true;
+  }
+  const parts = data.split('|');
+  if (parts[1] === 'skip') {
+    await reply([{ type: 'text', text: '了解です。今日は送りません。送るときは「帰る」と送ってください。' }]);
+    return true;
+  }
+  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  if (parts[1] === 'a') {
+    const i = Number(parts[2]);
+    const p = patterns[i];
+    if (!p) {
+      await reply([{ type: 'text', text: '時間の候補が変わりました。もう一度「帰る」と送ってください。' }]);
+      return true;
+    }
+    await reply([
+      {
+        type: 'text',
+        text: '🕒 ' + p.arrival + '。夕飯はどうしますか？',
+        quickReply: {
+          items: (['home', 'none'] as const).map((k) => ({
+            type: 'action',
+            action: {
+              type: 'postback',
+              label: custom.dinner[k].chip.slice(0, 20),
+              data: 'kitaku|d|' + i + '|' + k,
+              displayText: custom.dinner[k].chip
+            }
+          }))
+        }
+      }
+    ]);
+    return true;
+  }
+  if (parts[1] === 'd') {
+    const result = await sendPersonalMessage(env, {
+      patternIndex: Number(parts[2]),
+      dinnerKey: parts[3] === 'home' ? 'home' : 'none',
+      situationKey: 'none',
+      hasSchedule: false,
+      scheduleTime: '',
+      scheduleDetail: '',
+      notifyStyle: custom.defaultStyle
+    });
+    await reply([
+      {
+        type: 'text',
+        text: result.ok ? '✅ 家族に送りました\n———\n' + result.text : '⚠️ 送れませんでした: ' + result.error
+      }
+    ]);
+    return true;
+  }
+  return false;
+}
+
+/** 作者個人の送信（画面と LINE のボタンの両方から使う） */
+async function sendPersonalMessage(
+  env: Env,
+  input: {
+    patternIndex: number;
+    dinnerKey: string;
+    situationKey: string;
+    hasSchedule: boolean;
+    scheduleTime: string;
+    scheduleDetail: string;
+    notifyStyle: string;
+  }
+): Promise<{ ok: true; text: string; styleUsed: string } | { ok: false; error: string; status: number }> {
+  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
+  const toId = env.LINE_TO_ID;
+  if (!token || !toId) return { ok: false, error: 'LINE のトークンか送信先が未設定です。', status: 500 };
+  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  const patterns = await getPersonalPatterns(env.DB);
+  const pattern = patterns[input.patternIndex];
+  if (!Number.isInteger(input.patternIndex) || !pattern) return { ok: false, error: '到着パターンが不正です。', status: 400 };
+  if (!Object.prototype.hasOwnProperty.call(DINNER_LABELS, input.dinnerKey)) {
+    return { ok: false, error: '夕飯オプションが不正です。', status: 400 };
+  }
+  if (!Object.prototype.hasOwnProperty.call(SITUATION_TITLES, input.situationKey)) {
+    return { ok: false, error: '状態の選択が不正です。', status: 400 };
+  }
+  if (input.hasSchedule && input.situationKey !== 'none') {
+    return { ok: false, error: '予定ありのときは状態を選べません。予定の内容に書いてください。', status: 400 };
+  }
+  if (input.hasSchedule && !input.scheduleTime) return { ok: false, error: '予想帰宅時間を選択してください。', status: 400 };
+  if (input.hasSchedule && !input.scheduleDetail) return { ok: false, error: '予定の内容を入力してください。', status: 400 };
+  const dinnerKey = normalizeDinnerKey(input.dinnerKey);
+  const dinnerLine = custom.dinner[dinnerKey].text;
+  const messageMode = resolveMessageMode(input.hasSchedule);
+  const text = buildMessageText({
+    messageMode,
+    arrival: pattern.arrival,
+    dinnerLine,
+    scheduleTime: input.scheduleTime,
+    scheduleDetail: input.scheduleDetail,
+    situationKey: input.situationKey,
+    titles: situationTitles(custom)
+  });
+  const { messages, styleUsed } = buildLineMessages(text, normalizeNotifyStyle(input.notifyStyle));
+  const lineRes = await linePush(toId, messages, token);
+  const logBase = {
+    ownerId: PERSONAL_OWNER_ID,
+    toId,
+    patternId: pattern.id,
+    patternLabel: pattern.label,
+    arrival: pattern.arrival,
+    dinnerKey,
+    dinnerLabel: dinnerLine,
+    hasSchedule: input.hasSchedule,
+    scheduleTime: input.scheduleTime,
+    scheduleDetail: input.scheduleDetail,
+    sentText: text + '\n[style:' + styleUsed + ']',
+    messageMode
+  };
+  if (lineRes.ok) {
+    await appendLog(env, { status: 'SUCCESS', ...logBase, errorMessage: '' });
+    return { ok: true, text, styleUsed };
+  }
+  const errMsg = `LINE API エラー (${lineRes.status}): ${lineRes.body}`;
+  await appendLog(env, { status: 'FAILED', ...logBase, errorMessage: errMsg });
+  return { ok: false, error: errMsg, status: 502 };
+}
 
 async function handleHostedRegister(request: Request, env: Env, origin: string): Promise<Response> {
   let body: Record<string, unknown>;
@@ -571,6 +936,19 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   }
 
   const authUser = await resolveUser(request, env);
+  if (!authUser) {
+    const r = await sendPersonalMessage(env, {
+      patternIndex: Number(body.patternIndex),
+      dinnerKey: String(body.dinnerKey ?? ''),
+      situationKey: String(body.situationKey ?? 'none'),
+      hasSchedule: coerceBool(body.hasSchedule),
+      scheduleTime: String(body.scheduleTime ?? '').trim(),
+      scheduleDetail: String(body.scheduleDetail ?? '').trim(),
+      notifyStyle: String(body.notifyStyle ?? 'random')
+    });
+    if (r.ok) return jsonResponse({ ok: true, notifyStyle: r.styleUsed });
+    return jsonResponse({ ok: false, error: r.error }, r.status);
+  }
   let toId = env.LINE_TO_ID;
   let patterns: { id: string; label: string; arrival: string; index: number }[] = [];
   let lineUserId: string | null = null;
@@ -763,8 +1141,13 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
 
   for (const ev of events) {
     if (token) {
-      await handleDirectLogRequest(ev, token, env);
-      await handleGroupLinkEvent(ev, env);
+      try {
+        const handled = await handleOwnerCommand(ev, token, env);
+        if (!handled) await handleDirectLogRequest(ev, token, env);
+        await handleGroupLinkEvent(ev, env);
+      } catch {
+        // 1件の失敗で他のイベントと LINE への 200 応答を止めない
+      }
     }
     const src = (ev as { source?: { type?: string; groupId?: string; userId?: string } }).source;
     if (src && src.type === 'group' && src.groupId && !seen[src.groupId]) {
@@ -1284,10 +1667,10 @@ function coerceBool(v: unknown): boolean {
   return v === true || v === 'true' || v === 1 || v === '1';
 }
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' }
+    headers: { 'content-type': 'application/json; charset=utf-8', ...extraHeaders }
   });
 }
 
