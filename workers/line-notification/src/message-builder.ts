@@ -95,11 +95,15 @@ export function resolveTitle(input: {
   messageMode: MessageMode;
   scheduleDetail: string;
   situationKey: string;
+  /** 持ち主が設定画面で変えた題名（なければ既定） */
+  titles?: Record<string, string>;
 }): string {
   if (input.messageMode === 'withSchedule') {
     return '予定：' + input.scheduleDetail;
   }
   const key = input.situationKey || 'none';
+  const custom = input.titles && input.titles[key];
+  if (custom) return custom;
   return SITUATION_TITLES[key] ?? SITUATION_TITLES.none;
 }
 
@@ -110,11 +114,13 @@ export function buildMessageText(input: {
   scheduleTime: string;
   scheduleDetail: string;
   situationKey: string;
+  titles?: Record<string, string>;
 }): string {
   const title = resolveTitle({
     messageMode: input.messageMode,
     scheduleDetail: input.scheduleDetail,
-    situationKey: input.situationKey
+    situationKey: input.situationKey,
+    titles: input.titles
   });
 
   const arrivalText =

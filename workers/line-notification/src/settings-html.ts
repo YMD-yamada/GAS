@@ -3,7 +3,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>時間の変え方 — おかえり連絡</title>
+  <title>設定 — おかえり連絡</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <style>
     body { background: #f5f8f6; color: #14201a; }
@@ -41,8 +41,8 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 </head>
 <body>
   <div class="shell">
-    <h1>時間の変え方</h1>
-    <p class="sub">「家に着く時間」のボタンを増やしたり、遅めの帰宅にも合わせて直せます。</p>
+    <h1>設定</h1>
+    <p class="sub">「家に着く時間」のボタンと、ボタンの名前・LINE に載る文言を自分好みに変えられます。</p>
 
     <div class="cover">
       <h2>この画面で変えられること</h2>
@@ -50,16 +50,11 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
         <li><span class="yes">できる</span> … 到着時間ボタン（例: 19:00前 → 23:00前、翌日も含む）</li>
         <li><span class="yes">できる</span> … ボタンのメモ名（例: 22時終了）</li>
         <li><span class="yes">できる</span> … 下の型から一括セット（<strong>遅め全部</strong>がおすすめ）</li>
+        <li><span class="yes">できる</span> … 題名ボタン（そのまま帰る／残業など）の名前と、LINE に載る1行目</li>
+        <li><span class="yes">できる</span> … 夕飯ボタンの名前と、LINE に載る3行目</li>
+        <li><span class="yes">できる</span> … 通知の見た目のいつもの設定</li>
       </ul>
-    </div>
-    <div class="cover">
-      <h2>ここで変えなくてよいこと（送るときに選ぶ）</h2>
-      <ul>
-        <li><span class="no">その都度</span> … そのまま帰る／残業／飲み会などの題名</li>
-        <li><span class="no">その都度</span> … 夕飯（家で食べる／いらない）</li>
-        <li><span class="no">その都度</span> … 予定の内容（買い物・病院など）</li>
-      </ul>
-      <p style="margin:0.55rem 0 0;color:#5b6b63">つまり「毎日ちがうもの」は送信画面、「毎日使う時間の候補」だけここ、です。</p>
+      <p style="margin:0.55rem 0 0;color:#5b6b63">予定の内容（買い物・病院など）は送るときに書きます。</p>
     </div>
 
     <p class="small fw-semibold mb-1">かんたんセット</p>
@@ -70,6 +65,19 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     <p class="hint">左＝自分用のメモ　右＝家族に見える到着の文言</p>
     <div id="list"></div>
     <button type="button" class="btn btn-outline-secondary btn-sm mt-1" id="btnAdd">行を追加</button>
+
+    <hr class="my-4" />
+    <p class="small fw-semibold mb-1">題名ボタン（メッセージの1行目）</p>
+    <p class="hint">左＝画面のボタン名　右＝家族に届く1行目</p>
+    <div id="sitList"></div>
+
+    <p class="small fw-semibold mb-1 mt-3">夕飯ボタン（メッセージの3行目）</p>
+    <p class="hint">左＝画面のボタン名　右＝家族に届く文（【夕飯】のあとに続きます）</p>
+    <div id="dinList"></div>
+
+    <p class="small fw-semibold mb-1 mt-3">通知の見た目（いつもの）</p>
+    <select class="form-select" id="defStyle" style="max-width:240px"></select>
+    <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="btnResetText">文言を最初の状態に戻す</button>
 
     <div class="d-grid gap-2 mt-3">
       <button type="button" class="btn btn-success" id="btnSave">保存する</button>
@@ -186,12 +194,102 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
             return { label: p.label, arrival: p.arrival };
           });
           renderList();
-          setMsg('保存しました。お試し画面や送信画面に反映されます。', true);
+          return saveCustom();
+        })
+        .then(function () {
+          setMsg('保存しました。送信画面に反映されます。', true);
+        })
+        .catch(function (e) { setMsg(String(e.message || e), false); });
+    });
+
+    var SIT_KEYS = ['none', 'overtime', 'late', 'drinking', 'errand'];
+    var custom = null;
+    var sitList = document.getElementById('sitList');
+    var dinList = document.getElementById('dinList');
+    var defStyle = document.getElementById('defStyle');
+
+    function pairRow(group, key, a, b, maxA, maxB) {
+      return '<div class="row-item" style="grid-template-columns:1fr 1.4fr">' +
+        '<input data-g="' + group + '" data-k="' + key + '" data-f="a" maxlength="' + maxA + '" value="' + escapeAttr(a) + '" />' +
+        '<input data-g="' + group + '" data-k="' + key + '" data-f="b" maxlength="' + maxB + '" value="' + escapeAttr(b) + '" />' +
+        '</div>';
+    }
+
+    function renderCustom() {
+      if (!custom) return;
+      sitList.innerHTML = SIT_KEYS.map(function (k) {
+        var v = custom.situations[k] || { chip: '', title: '' };
+        return pairRow('sit', k, v.chip, v.title, 16, 30);
+      }).join('');
+      dinList.innerHTML = ['home', 'none'].map(function (k) {
+        var v = custom.dinner[k] || { chip: '', text: '' };
+        return pairRow('din', k, v.chip, v.text, 16, 30);
+      }).join('');
+      defStyle.value = custom.defaultStyle || 'random';
+    }
+
+    function readCustom() {
+      if (!custom) return null;
+      document.querySelectorAll('[data-g]').forEach(function (inp) {
+        var g = inp.getAttribute('data-g'), k = inp.getAttribute('data-k'), f = inp.getAttribute('data-f');
+        if (g === 'sit') custom.situations[k][f === 'a' ? 'chip' : 'title'] = inp.value;
+        if (g === 'din') custom.dinner[k][f === 'a' ? 'chip' : 'text'] = inp.value;
+      });
+      custom.defaultStyle = defStyle.value;
+      return custom;
+    }
+
+    function loadCustom() {
+      fetch('/api/personal/settings')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          (data.styles || []).forEach(function (st) {
+            var o = document.createElement('option');
+            o.value = st.id; o.textContent = st.label;
+            defStyle.appendChild(o);
+          });
+          custom = data.settings;
+          renderCustom();
+        })
+        .catch(function () {});
+    }
+
+    function saveCustom() {
+      var body = readCustom();
+      if (!body) return Promise.resolve();
+      return fetch('/api/personal/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (out) {
+          if (!out.ok) throw new Error(out.error || '文言の保存に失敗');
+          custom = out.settings;
+          renderCustom();
+        });
+    }
+
+    document.getElementById('btnResetText').addEventListener('click', function () {
+      if (!custom) return;
+      custom = { situations: {}, dinner: {}, defaultStyle: 'random' };
+      fetch('/api/personal/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(custom)
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (out) {
+          if (!out.ok) throw new Error(out.error || '戻せませんでした');
+          custom = out.settings;
+          renderCustom();
+          setMsg('文言を最初の状態に戻しました。', true);
         })
         .catch(function (e) { setMsg(String(e.message || e), false); });
     });
 
     load();
+    loadCustom();
   </script>
 </body>
 </html>`;
