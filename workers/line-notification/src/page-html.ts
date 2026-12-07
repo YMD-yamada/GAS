@@ -175,6 +175,28 @@ export function buildSendPageHtml(
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
     var NOTIFY_STYLES = ${JSON.stringify(NOTIFY_STYLES)};
     var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
+    var DEFAULT_STYLE = 'random';
+
+    /** 設定画面で変えたボタン名・文言を反映する */
+    function applyCustom(c) {
+      if (!c) return;
+      try {
+        Object.keys(c.situations || {}).forEach(function (k) {
+          var v = c.situations[k];
+          if (v && v.title) SITUATION_TITLES[k] = v.title;
+          var chip = document.querySelector('[data-mode="' + k + '"]');
+          if (chip && v && v.chip) chip.textContent = v.chip;
+        });
+        ['home', 'none'].forEach(function (k) {
+          var v = (c.dinner || {})[k];
+          if (!v) return;
+          if (v.text) DINNER_TEXT[k] = v.text;
+          var lab = document.querySelector('label[for="d-' + k + '"]');
+          if (lab && v.chip) lab.textContent = v.chip;
+        });
+        if (c.defaultStyle) DEFAULT_STYLE = c.defaultStyle;
+      } catch (e) {}
+    }
     var STYLE_HINT = {
       random: '送信のたびに見た目が変わります',
       text: 'いつものトーク吹き出し',
@@ -323,14 +345,14 @@ export function buildSendPageHtml(
     function resetFormDefaults() {
       selectedMode = 'none';
       selectedScheduleTime = '';
-      selectedNotifyStyle = 'random';
+      selectedNotifyStyle = DEFAULT_STYLE;
       scheduleDetail.value = '';
       var home = document.getElementById('d-home');
       if (home) home.checked = true;
       setMode('none');
       setPattern(defaultPatternIndex());
       setScheduleTime(defaultScheduleTime());
-      setNotifyStyle('random');
+      setNotifyStyle(DEFAULT_STYLE);
     }
 
     function renderPatterns() {
@@ -607,7 +629,10 @@ export function buildSendPageHtml(
 
     fetch(IS_HOSTED ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/patterns?k=' + encodeURIComponent(HOSTED_KEY)) : '/api/patterns')
       .then(function (r) { return r.json(); })
-      .then(function (data) { boot((data && data.patterns) || []); })
+      .then(function (data) {
+        if (!IS_HOSTED && !IS_DEMO && data && data.custom) applyCustom(data.custom);
+        boot((data && data.patterns) || []);
+      })
       .catch(function () { boot(fallbackPatterns); });
 
     btnSend.addEventListener('click', function () {

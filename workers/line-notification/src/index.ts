@@ -20,6 +20,7 @@ import { PRIVACY_HTML } from './privacy-html';
 import { SETTINGS_HTML } from './settings-html';
 import { SHARE_HTML } from './share-html';
 import { MOBILE_SETUP_HTML } from './mobile-setup-html';
+import { APP_HTML, APP_ICON_SVG, APP_MANIFEST, APP_SW_JS } from './app-html';
 import { buildSendPageHtml, DEMO_HTML, PAGE_HTML } from './page-html';
 import {
   createHostedInstance,
@@ -46,6 +47,14 @@ import {
   upsertPrimaryGroupDestination,
   upsertUser
 } from './tenant';
+import { buildChartMessage, type ChartLogRow } from './log-chart';
+import {
+  getOwnerSettings,
+  notifyStyleChoices,
+  saveOwnerSettings,
+  situationTitles,
+  type OwnerSettings
+} from './owner-settings';
 
 export interface Env {
   DB: D1Database;
@@ -56,6 +65,8 @@ export interface Env {
   STRIPE_SECRET_KEY?: string;
   STRIPE_PRICE_ID?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** LINE でログ・グラフを見てよい人の userId（カンマ区切り・任意）。未設定なら家族グループのメンバーだけ */
+  LOG_VIEWER_IDS?: string;
 }
 
 type LogRow = {
@@ -81,6 +92,22 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/') {
       return htmlResponse(PAGE_HTML);
+    }
+    if (request.method === 'GET' && (url.pathname === '/app' || url.pathname === '/app/')) {
+      return htmlResponse(APP_HTML);
+    }
+    if (request.method === 'GET' && url.pathname === '/app-sw.js') {
+      return new Response(APP_SW_JS, {
+        headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }
+      });
+    }
+    if (request.method === 'GET' && url.pathname === '/app.webmanifest') {
+      return new Response(APP_MANIFEST, { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+    }
+    if (request.method === 'GET' && url.pathname === '/app-icon.svg') {
+      return new Response(APP_ICON_SVG, {
+        headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' }
+      });
     }
     if (request.method === 'GET' && url.pathname === '/demo') {
       return htmlResponse(DEMO_HTML);
@@ -144,6 +171,12 @@ export default {
     }
     if (request.method === 'PUT' && url.pathname === '/api/personal/patterns') {
       return handlePutPersonalPatterns(request, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/api/personal/settings') {
+      return handleGetPersonalSettings(env);
+    }
+    if (request.method === 'PUT' && url.pathname === '/api/personal/settings') {
+      return handlePutPersonalSettings(request, env);
     }
     if (request.method === 'POST' && url.pathname === '/api/auth/liff') {
       return handleLiffAuth(request, env);
@@ -317,6 +350,7 @@ async function handleHostedSend(request: Request, env: Env, instanceId: string):
   const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
   const lineRes = await linePushWithToken(unlocked.creds.toId, messages, unlocked.creds.token);
   const logBase = {
+    ownerId: unlocked.ownerId,
     toId: unlocked.creds.toId,
     patternId: pattern.id,
     patternLabel: pattern.label,
@@ -352,11 +386,13 @@ async function handleGetPatterns(request: Request, env: Env): Promise<Response> 
     });
   }
   const patterns = await getPersonalPatterns(env.DB);
+  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
   return jsonResponse({
     patterns,
     patternLimit: null,
     editable: true,
-    settingsPath: '/settings'
+    settingsPath: '/settings',
+    custom
   });
 }
 
@@ -370,6 +406,33 @@ async function handleGetPersonalPatterns(env: Env): Promise<Response> {
       label: PATTERN_PRESETS[key].label
     }))
   });
+}
+
+async function handleGetPersonalSettings(env: Env): Promise<Response> {
+  const settings = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  return jsonResponse({ ok: true, settings, styles: notifyStyleChoices() });
+}
+
+async function handlePutPersonalSettings(request: Request, env: Env): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+  try {
+    const settings = await saveOwnerSettings(env.DB, PERSONAL_OWNER_ID, body);
+    return jsonResponse({ ok: true, settings });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/no such table/i.test(msg)) {
+      return jsonResponse(
+        { ok: false, error: '設定用の表がまだありません。D1 マイグレーション（0005）を適用してください。' },
+        503
+      );
+    }
+    return jsonResponse({ ok: false, error: msg }, 500);
+  }
 }
 
 async function handlePutPersonalPatterns(request: Request, env: Env): Promise<Response> {
@@ -512,8 +575,11 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   let patterns: { id: string; label: string; arrival: string; index: number }[] = [];
   let lineUserId: string | null = null;
   let userPlan = 'free';
+  let custom: OwnerSettings | null = null;
+  let ownerId = PERSONAL_OWNER_ID;
 
   if (authUser) {
+    ownerId = authUser.lineUserId;
     lineUserId = authUser.lineUserId;
     const u = await getUser(env.DB, lineUserId);
     userPlan = u?.plan ?? 'free';
@@ -544,6 +610,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
       }
     }
   } else {
+    custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
     const personal = await getPersonalPatterns(env.DB);
     patterns = personal.map((p, i) => ({
       id: p.id,
@@ -584,7 +651,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   }
 
   const pattern = patterns[patternIndex];
-  const dinnerLine = DINNER_LABELS[dinnerKey];
+  const dinnerLine = custom ? custom.dinner[dinnerKey].text : DINNER_LABELS[dinnerKey];
 
   if (hasSchedule) {
     if (!scheduleTime) {
@@ -601,12 +668,14 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     dinnerLine,
     scheduleTime,
     scheduleDetail,
-    situationKey
+    situationKey,
+    titles: custom ? situationTitles(custom) : undefined
   });
 
   const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
   const lineRes = await linePush(toId, messages, token);
   const logBase = {
+    ownerId,
     toId,
     patternId: pattern.id,
     patternLabel: pattern.label,
@@ -755,6 +824,17 @@ async function linePush(
   return { ok: res.ok, status: res.status, body };
 }
 
+async function lineReplyMessages(replyToken: string, messages: unknown[], token: string): Promise<void> {
+  await fetch('https://api.line.me/v2/bot/message/reply', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ replyToken, messages })
+  });
+}
+
 async function lineReply(replyToken: string, text: string, token: string): Promise<void> {
   await fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'POST',
@@ -773,6 +853,7 @@ async function appendLog(
   env: Env,
   entry: {
     status: string;
+    ownerId: string;
     toId: string;
     patternId: string;
     patternLabel: string;
@@ -787,6 +868,37 @@ async function appendLog(
     messageMode: MessageMode;
   }
 ): Promise<void> {
+  try {
+    const created = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO notification_log (
+        created_at, status, to_id, pattern_id, pattern_label, arrival,
+        dinner_key, dinner_label, has_schedule, schedule_time, schedule_detail,
+        sent_text, error_message, message_mode, owner_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        created,
+        entry.status,
+        entry.toId,
+        entry.patternId,
+        entry.patternLabel,
+        entry.arrival,
+        entry.dinnerKey,
+        entry.dinnerLabel,
+        entry.hasSchedule ? 1 : 0,
+        entry.scheduleTime,
+        entry.scheduleDetail,
+        entry.sentText,
+        entry.errorMessage,
+        entry.messageMode,
+        entry.ownerId
+      )
+      .run();
+    return;
+  } catch {
+    // owner_id 列がまだない（0005 未適用）ときは従来の書き方へ
+  }
   try {
     const created = new Date().toISOString();
     await env.DB.prepare(
@@ -844,21 +956,64 @@ async function appendLog(
   }
 }
 
-async function getRecentLogs(env: Env, limit: number): Promise<LogRow[]> {
-  try {
-    const { results } = await env.DB.prepare(
-      `SELECT created_at, status, to_id, pattern_id, pattern_label, arrival,
+const LOG_COLUMNS = `created_at, status, to_id, pattern_id, pattern_label, arrival,
               dinner_key, dinner_label, has_schedule, schedule_time, schedule_detail,
-              sent_text, error_message, message_mode
-       FROM notification_log
-       ORDER BY id DESC
-       LIMIT ?`
-    )
-      .bind(limit)
-      .all<LogRow>();
-    return results ?? [];
+              sent_text, error_message, message_mode`;
+
+/** 作者個人のログだけ（/m/ のホスト利用者の送信は混ぜない） */
+const PERSONAL_LOG_FILTER = `(owner_id = '${PERSONAL_OWNER_ID}' OR (owner_id IS NULL AND (sent_text IS NULL OR sent_text NOT LIKE '%[hosted:%')))`;
+const LEGACY_PERSONAL_LOG_FILTER = `(sent_text IS NULL OR sent_text NOT LIKE '%[hosted:%')`;
+
+async function queryPersonalLogs(env: Env, extraWhere: string, binds: unknown[], limit: number): Promise<LogRow[]> {
+  for (const filter of [PERSONAL_LOG_FILTER, LEGACY_PERSONAL_LOG_FILTER]) {
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT ${LOG_COLUMNS}
+         FROM notification_log
+         WHERE ${filter}${extraWhere ? ' AND ' + extraWhere : ''}
+         ORDER BY id DESC
+         LIMIT ?`
+      )
+        .bind(...binds, limit)
+        .all<LogRow>();
+      return results ?? [];
+    } catch {
+      // owner_id 列がまだないときは次の書き方で
+    }
+  }
+  return [];
+}
+
+async function getRecentLogs(env: Env, limit: number): Promise<LogRow[]> {
+  return queryPersonalLogs(env, '', [], limit);
+}
+
+async function getLogsSinceDays(env: Env, days: number): Promise<LogRow[]> {
+  const since = new Date(Date.now() - (days + 1) * 24 * 3600 * 1000).toISOString();
+  return queryPersonalLogs(env, 'created_at >= ?', [since], 500);
+}
+
+/** ログを見てよい人か（家族グループのメンバー・送信先本人・LOG_VIEWER_IDS） */
+async function canViewLogs(userId: string, env: Env, token: string): Promise<boolean> {
+  const allow = String(env.LOG_VIEWER_IDS || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (allow.includes(userId)) return true;
+  const toId = String(env.LINE_TO_ID || '');
+  if (!toId) return false;
+  if (toId === userId) return true;
+  let path = '';
+  if (toId.startsWith('C')) path = '/v2/bot/group/' + encodeURIComponent(toId) + '/member/';
+  else if (toId.startsWith('R')) path = '/v2/bot/room/' + encodeURIComponent(toId) + '/member/';
+  else return false;
+  try {
+    const res = await fetch('https://api.line.me' + path + encodeURIComponent(userId), {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    return res.ok;
   } catch {
-    return [];
+    return false;
   }
 }
 
@@ -875,10 +1030,43 @@ async function handleDirectLogRequest(event: unknown, token: string, env: Env): 
   if (!ev.message || ev.message.type !== 'text' || !ev.replyToken) return;
 
   const text = String(ev.message.text ?? '').trim();
-  const responseText = await buildLogResponseText(text, env);
-  if (!responseText) return;
+  const chartDays = parseChartCommand(text);
+  const responseText = chartDays ? '' : await buildLogResponseText(text, env);
+  if (!chartDays && !responseText) return;
+
+  const userId = String((ev.source as { userId?: string }).userId || '');
+  if (!userId || !(await canViewLogs(userId, env, token))) {
+    await lineReplyMessages(
+      ev.replyToken,
+      [
+        {
+          type: 'text',
+          text: 'ログとグラフは家族グループのメンバーだけが見られます。\n（見られるようにするには、管理者がこのIDを登録します）\nID: ' + (userId || '不明')
+        }
+      ],
+      token
+    );
+    return;
+  }
+
+  if (chartDays) {
+    const rows = await getLogsSinceDays(env, chartDays);
+    await lineReplyMessages(ev.replyToken, [buildChartMessage(rows as ChartLogRow[], chartDays)], token);
+    return;
+  }
 
   await lineReply(ev.replyToken, responseText, token);
+}
+
+/** 「グラフ」「グラフ 30」「グラフ1か月」など → 日数。違えば 0 */
+function parseChartCommand(text: string): number {
+  const n = text.replace(/\s+/g, '').replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!/^(グラフ|ぐらふ|graph|チャート|週間|月間|今週|今月)/i.test(n)) return 0;
+  if (/^(月間|今月)/.test(n) || /(1か月|1ヶ月|一か月|ひと月|月)$/.test(n)) return 30;
+  if (/^(週間|今週)/.test(n) || /(1週間|週)$/.test(n)) return 7;
+  const m = n.match(/(\d{1,2})/);
+  if (m) return Math.min(31, Math.max(3, parseInt(m[1]!, 10)));
+  return 14;
 }
 
 async function buildLogResponseText(commandText: string, env: Env): Promise<string> {
@@ -900,6 +1088,8 @@ async function buildLogResponseText(commandText: string, env: Env): Promise<stri
       '・ログ 3  …直近N件（最大20）',
       '・今日  …本日の送信',
       '・夕飯 / 到着 / 予定  …最新の該当項目',
+      '・グラフ  …直近14日の連絡時刻と夕飯をグラフで',
+      '・グラフ 7 / グラフ 30  …日数を変える',
       '・統計  …よく使う到着・夕飯',
       '・失敗  …直近の失敗',
       '・ログ ヘルプ'

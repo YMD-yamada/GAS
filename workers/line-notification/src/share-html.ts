@@ -173,14 +173,13 @@ export const SHARE_HTML = `<!DOCTYPE html>
     <p class="brand">おかえり連絡 · 友人向け案内</p>
     <h1>帰る時間と夕飯を、<br />ボタンで家族に。</h1>
     <p class="lead">
-      このページを友人に送ってください。
-      まずは<strong>お試し</strong>で完成イメージを触れます（実際のLINEには送りません）。
+      登録・ログイン・LINE の設定は<strong>いりません</strong>。
+      ボタンを選んで「LINEで送る」を押すだけ。記録とグラフもスマホの中に残ります。
     </p>
 
     <div class="cta">
-      <a class="btn btn-main" href="/demo">まずお試し（送信されません）</a>
-      <a class="btn btn-sub" href="/m/setup">スマホだけで自分用にする</a>
-      <a class="btn btn-sub" href="#start">PCで自分用にはじめる</a>
+      <a class="btn btn-main" href="/app">いますぐ使う（無料・登録なし）</a>
+      <a class="btn btn-sub" href="#advanced">LINE で自動送信したい人（上級者向け）</a>
     </div>
 
     <div class="sample">
@@ -203,9 +202,9 @@ export const SHARE_HTML = `<!DOCTYPE html>
     </div>
 
     <div class="easy">
-      <strong>作者の公式LINEには乗りません。</strong><br />
-      友だち枠や設定が混ざらないよう、使う人それぞれが自分用の箱を用意します。<br />
-      パソコンが苦手なら、このページを詳しい人に見せてください。
+      <strong>はじめ方（1分）</strong><br />
+      1. 「いますぐ使う」を開く → 2. ホーム画面に追加 → 3. 状況・時間・夕飯を選んで「LINEで送る」 → 4. 家族のグループを選んで送信。<br />
+      設定と記録はあなたのスマホの中だけに保存され、作者にも送られません。
     </div>
 
     <div class="card">
@@ -217,7 +216,17 @@ export const SHARE_HTML = `<!DOCTYPE html>
         <li><strong>題名・夕飯・予定</strong> … 送るたびに画面で選ぶ／書く</li>
       </ul>
       <p style="margin-top:0.55rem">
-        お試し画面の「4 通知の見た目」と、<a href="/settings">時間の変え方</a> を触ってみてください。
+        <a href="/app">アプリ</a>の「設定」で、時間・状況・夕飯のボタンと文を自由に変えられます。
+      </p>
+    </div>
+
+    <div class="card" id="advanced">
+      <span class="tag">上級者向け</span>
+      <h2>LINE で自動送信・LINE からグラフを見たい人</h2>
+      <p>
+        自分の LINE 公式アカウント（無料）と Messaging API を用意すると、ボタン1つで自動送信でき、
+        LINE で「グラフ」と送ると記録をグラフで返せます。作者の公式LINEには乗りません。
+        <a href="/demo">お試し画面</a>で見た目を確認できます。
       </p>
     </div>
 
@@ -282,8 +291,9 @@ export const SHARE_HTML = `<!DOCTYPE html>
     </div>
 
     <p class="foot">
+      <a href="/app">いますぐ使う</a> ·
       <a href="/demo">お試し</a> ·
-      <a href="/m/setup">スマホではじめる</a> ·
+      <a href="/m/setup">スマホではじめる（上級）</a> ·
       <a href="/about">説明</a> ·
       <a href="/privacy">プライバシー</a>
     </p>
