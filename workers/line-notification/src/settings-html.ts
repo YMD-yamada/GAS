@@ -47,6 +47,16 @@ export function buildSettingsHtml(
       display: grid; grid-template-columns: 1fr 1fr auto;
       gap: 0.45rem; margin-bottom: 0.45rem; align-items: center;
     }
+    .row-item input { min-width: 0; }
+    #list .row-item { grid-template-columns: auto 1fr 1fr auto; background: #f5f8f6; border-radius: 0.6rem; }
+    #list .row-item.drag { position: relative; z-index: 5; background: #fff; box-shadow: 0 6px 18px rgba(20,32,26,.18); }
+    .grip { width: 28px; height: 38px; display: grid; place-items: center; color: #6b7280; font-size: 1.15rem; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 0.65rem 1rem calc(0.65rem + env(safe-area-inset-bottom)); background: #fff7ed; border-top: 2px solid #fdba74; }
+    .savebar.ok { background: #ecfdf3; border-top-color: #86efac; }
+    .savebar-in { max-width: 640px; margin: 0 auto; display: flex; gap: 0.6rem; align-items: center; }
+    .savebar p { flex: 1; margin: 0; font-size: 0.88rem; font-weight: 700; color: #9a3412; }
+    .savebar.ok p { color: #166534; }
+    .shell { padding-bottom: 6rem; }
     .row-item input {
       border: 1.5px solid #d7e0db; border-radius: 0.55rem;
       padding: 0.55rem 0.65rem; font-size: 0.92rem;
@@ -121,6 +131,12 @@ export function buildSettingsHtml(
     <p class="msg" id="msg"></p>
     ${dangerBox}
   </div>
+  <div class="savebar d-none" id="saveBar" role="status">
+    <div class="savebar-in">
+      <p id="saveBarText">変更がまだ保存されていません</p>
+      <button type="button" class="btn btn-success" id="saveBarBtn">保存する</button>
+    </div>
+  </div>
   <script>
     var BASE = ${JSON.stringify(B)};
     var listEl = document.getElementById('list');
@@ -138,6 +154,7 @@ export function buildSettingsHtml(
         var row = document.createElement('div');
         row.className = 'row-item';
         row.innerHTML =
+          '<span class="grip" title="押したまま上下にずらすと順番を変えられます" aria-label="並べ替え">≡</span>' +
           '<input data-k="label" data-i="' + i + '" value="' + escapeAttr(p.label) + '" placeholder="例: 18時終了" />' +
           '<input data-k="arrival" data-i="' + i + '" value="' + escapeAttr(p.arrival) + '" placeholder="例: 19:30前" />' +
           '<button type="button" class="btn btn-sm btn-outline-danger" data-del="' + i + '">削除</button>';
@@ -154,9 +171,75 @@ export function buildSettingsHtml(
         btn.addEventListener('click', function () {
           patterns.splice(Number(btn.getAttribute('data-del')), 1);
           renderList();
+          markDirty();
+        });
+      });
+      // つまみ（≡）を押したまま上下にずらして並べ替え
+      listEl.querySelectorAll('.grip').forEach(function (g) {
+        g.addEventListener('pointerdown', function (e) {
+          var row = g.parentNode;
+          var rows = Array.prototype.slice.call(listEl.querySelectorAll('.row-item'));
+          var from = rows.indexOf(row), to = from, startY = e.clientY;
+          var h = row.getBoundingClientRect().height + 7;
+          e.preventDefault();
+          try { g.setPointerCapture(e.pointerId); } catch (err) {}
+          row.classList.add('drag');
+          function move(ev) {
+            var dy = ev.clientY - startY;
+            to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+            row.style.transform = 'translateY(' + dy + 'px)';
+            rows.forEach(function (r, k) {
+              if (r === row) return;
+              var shift = 0;
+              if (from < to && k > from && k <= to) shift = -h;
+              if (from > to && k < from && k >= to) shift = h;
+              r.style.transition = 'transform .12s';
+              r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+            });
+          }
+          function up() {
+            g.removeEventListener('pointermove', move);
+            g.removeEventListener('pointerup', up);
+            g.removeEventListener('pointercancel', up);
+            if (to !== from) { var item = patterns.splice(from, 1)[0]; patterns.splice(to, 0, item); markDirty(); }
+            renderList();
+          }
+          g.addEventListener('pointermove', move);
+          g.addEventListener('pointerup', up);
+          g.addEventListener('pointercancel', up);
         });
       });
     }
+
+    // 保存していない変更があるときは、下に「保存する」を浮かべて知らせる
+    var dirty = false;
+    var saveBar = document.getElementById('saveBar');
+    var saveBarText = document.getElementById('saveBarText');
+    var saveBarBtn = document.getElementById('saveBarBtn');
+    function markDirty() {
+      dirty = true;
+      saveBar.classList.remove('d-none', 'ok');
+      saveBarText.textContent = '変更がまだ保存されていません';
+      saveBarBtn.classList.remove('d-none');
+    }
+    function markSaved() {
+      dirty = false;
+      saveBar.classList.remove('d-none');
+      saveBar.classList.add('ok');
+      saveBarText.textContent = '✅ 保存しました。送信画面に反映されます';
+      saveBarBtn.classList.add('d-none');
+      setTimeout(function () { if (!dirty) saveBar.classList.add('d-none'); }, 2500);
+    }
+    saveBarBtn.addEventListener('click', function () { document.getElementById('btnSave').click(); });
+    document.addEventListener('input', function (e) { if (e.target && e.target.closest && e.target.closest('.shell')) markDirty(); });
+    document.addEventListener('change', function (e) { if (e.target && e.target.closest && e.target.closest('.shell')) markDirty(); });
+    window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    document.querySelectorAll('a[href]').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        if (!dirty) return;
+        if (window.confirm('変更がまだ保存されていません。保存せずに移動しますか？')) dirty = false; else e.preventDefault();
+      });
+    });
 
     function escapeAttr(s) {
       return String(s || '')
@@ -214,6 +297,7 @@ export function buildSettingsHtml(
       if (patterns.length >= 12) { setMsg('最大12件までです', false); return; }
       patterns.push({ label: '', arrival: '' });
       renderList();
+      markDirty();
     });
 
     document.getElementById('btnSave').addEventListener('click', function () {
@@ -233,8 +317,12 @@ export function buildSettingsHtml(
         })
         .then(function () {
           setMsg('保存しました。送信画面に反映されます。', true);
+          markSaved();
         })
-        .catch(function (e) { setMsg(String(e.message || e), false); });
+        .catch(function (e) {
+          setMsg(String(e.message || e), false);
+          saveBarText.textContent = '保存できませんでした：' + String(e.message || e);
+        });
     });
 
     var SIT_KEYS = ['none', 'overtime', 'late', 'drinking', 'errand'];
