@@ -17,9 +17,7 @@ import {
 } from './message-builder';
 import { ABOUT_HTML } from './about-html';
 import { PRIVACY_HTML } from './privacy-html';
-import { SETTINGS_HTML } from './settings-html';
 import { SHARE_HTML } from './share-html';
-import { MOBILE_SETUP_HTML } from './mobile-setup-html';
 import { APP_HTML, APP_ICON_SVG, APP_MANIFEST, APP_SW_JS } from './app-html';
 import { buildSendPageHtml, DEMO_HTML, PAGE_HTML } from './page-html';
 import {
@@ -64,6 +62,24 @@ import {
 } from './passkey';
 import { deleteSubscription, saveSubscription, sendDuePushes, vapidPublicKey } from './webpush';
 import {
+  BOTS_SCHEMA,
+  BOT_ID_RE,
+  botOwnerId,
+  claimBot,
+  createBot,
+  deleteBot,
+  getBot,
+  hasDataKey,
+  listReminderBots,
+  newClaimCode,
+  setBotDestination,
+  touchBotWebhook,
+  unlockBot,
+  type BotRow
+} from './bots';
+import { buildSettingsHtml } from './settings-html';
+import { START_HTML } from './start-html';
+import {
   getOwnerSettings,
   notifyStyleChoices,
   saveOwnerSettings,
@@ -82,6 +98,8 @@ export interface Env {
   STRIPE_WEBHOOK_SECRET?: string;
   /** LINE でログ・グラフを見てよい人の userId（カンマ区切り・任意）。未設定なら家族グループのメンバーだけ */
   LOG_VIEWER_IDS?: string;
+  /** 利用者のボットの鍵を暗号化する鍵（32文字以上の文字列）。未設定なら新しい利用者は受け付けない */
+  DATA_KEY?: string;
 }
 
 type LogRow = {
@@ -109,7 +127,22 @@ const SCHEMA_0006 = [
   `CREATE TABLE IF NOT EXISTS auth_challenges (id TEXT PRIMARY KEY, kind TEXT NOT NULL, challenge TEXT NOT NULL, expires_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS register_tokens (token_hash TEXT PRIMARY KEY, line_user_id TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, remind_time TEXT NOT NULL, days TEXT NOT NULL, last_sent_date TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`
+  `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  // 0003・0004 も本番に入っていなかったため、ここで用意する（2026-12-08）
+  `CREATE TABLE IF NOT EXISTS users (line_user_id TEXT PRIMARY KEY, display_name TEXT, plan TEXT NOT NULL DEFAULT 'free', created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS destinations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_line_id TEXT NOT NULL, type TEXT NOT NULL, line_id TEXT NOT NULL, label TEXT, is_primary INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_destinations_user ON destinations (user_line_id)`,
+  `CREATE TABLE IF NOT EXISTS time_patterns (id INTEGER PRIMARY KEY AUTOINCREMENT, user_line_id TEXT NOT NULL, sort_order INTEGER NOT NULL, label TEXT NOT NULL, arrival_text TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_time_patterns_user ON time_patterns (user_line_id)`,
+  `CREATE TABLE IF NOT EXISTS usage_monthly (user_line_id TEXT NOT NULL, year_month TEXT NOT NULL, send_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_line_id, year_month))`,
+  ...BOTS_SCHEMA,
+  `CREATE TABLE IF NOT EXISTS hosted_instances (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, label TEXT, bot_name TEXT, token_iv TEXT NOT NULL, token_ct TEXT NOT NULL, to_id_iv TEXT NOT NULL, to_id_ct TEXT NOT NULL, access_key_hash TEXT NOT NULL)`
+];
+
+/** 列の追加（すでにあれば何もしない） */
+const COLUMN_ADDS: [string, string, string][] = [
+  ['notification_log', 'message_mode', 'TEXT'],
+  ['notification_log', 'owner_id', 'TEXT']
 ];
 let schemaReady = false;
 let schemaError = '';
@@ -119,6 +152,16 @@ async function ensureSchema(env: Env): Promise<void> {
   for (const sql of SCHEMA_0006) {
     try {
       await env.DB.prepare(sql).run();
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  for (const [table, col, type] of COLUMN_ADDS) {
+    try {
+      const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+      if (results && results.length && !results.some((r) => r.name === col)) {
+        await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+      }
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }
@@ -162,16 +205,74 @@ async function handleHealth(env: Env): Promise<Response> {
       passkeys: await check('SELECT 1 FROM passkeys LIMIT 1'),
       register_tokens: await check('SELECT 1 FROM register_tokens LIMIT 1'),
       owner_settings: await check('SELECT 1 FROM owner_settings LIMIT 1'),
-      notification_log_owner: await check('SELECT owner_id FROM notification_log LIMIT 1')
+      notification_log_owner: await check('SELECT owner_id, message_mode FROM notification_log LIMIT 1'),
+      time_patterns: await check('SELECT 1 FROM time_patterns LIMIT 1'),
+      hosted_instances: await check('SELECT 1 FROM hosted_instances LIMIT 1')
     }
   });
 }
 
 const OWNER_LINE_KEY = 'owner_line_user_id';
+const PUBLIC_ORIGIN = 'https://line-notification-home.ymd-hude.workers.dev';
 
-/** 作者用の画面と API はパスキーのログインが必要 */
-async function requireOwner(request: Request, env: Env, url: URL, kind: 'page' | 'api'): Promise<Response | null> {
-  if (await hasValidSession(request, env.DB)) return null;
+/** 送信・LINE のボタン・ログ・定時のお知らせを、自分用と利用者のボットで共通に扱うための入れ物 */
+type OwnerCtx = {
+  ownerId: string;
+  token: string;
+  toId: string;
+  logViewerIds: string[];
+  base: string; // 画面の場所（自分用は ''、利用者は '/b/<id>'）
+  isPersonal: boolean;
+  getOwnerLine(): Promise<string | null>;
+  setOwnerLine(id: string): Promise<void>;
+};
+
+function personalCtx(env: Env): OwnerCtx {
+  return {
+    ownerId: PERSONAL_OWNER_ID,
+    token: env.LINE_CHANNEL_ACCESS_TOKEN || '',
+    toId: env.LINE_TO_ID || '',
+    logViewerIds: String(env.LOG_VIEWER_IDS || '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean),
+    base: '',
+    isPersonal: true,
+    getOwnerLine: () => kvGet(env.DB, OWNER_LINE_KEY),
+    setOwnerLine: (id) => kvSet(env.DB, OWNER_LINE_KEY, id)
+  };
+}
+
+async function botCtx(env: Env, row: BotRow): Promise<OwnerCtx | null> {
+  const secrets = await unlockBot(row, env.DATA_KEY);
+  if (!secrets) return null;
+  return {
+    ownerId: botOwnerId(row.id),
+    token: secrets.token,
+    toId: row.to_id || '',
+    logViewerIds: [],
+    base: '/b/' + row.id,
+    isPersonal: false,
+    getOwnerLine: async () => row.owner_line_id,
+    setOwnerLine: async () => {
+      // 利用者のボットの持ち主は「はじめる ＋ 合言葉」でだけ決まる
+    }
+  };
+}
+
+function isValidOwnerId(o: string): boolean {
+  return o === PERSONAL_OWNER_ID || (o.startsWith('bot:') && BOT_ID_RE.test(o.slice(4)));
+}
+
+/** 持ち主用の画面と API はパスキーのログインが必要 */
+async function requireOwner(
+  request: Request,
+  env: Env,
+  url: URL,
+  kind: 'page' | 'api',
+  ownerId: string = PERSONAL_OWNER_ID
+): Promise<Response | null> {
+  if (await hasValidSession(request, env.DB, ownerId)) return null;
   if (kind === 'api') return jsonResponse({ ok: false, error: 'ログインが必要です。画面を開き直してパスキーでログインしてください。' }, 401);
   return new Response(null, {
     status: 302,
@@ -196,8 +297,28 @@ export default {
       return htmlResponse(LOGIN_HTML);
     }
     if (request.method === 'GET' && url.pathname === '/logout') {
-      await endSession(request, env.DB);
-      return new Response(null, { status: 302, headers: { Location: '/login', 'Set-Cookie': clearSessionCookie() } });
+      const o = String(url.searchParams.get('o') || PERSONAL_OWNER_ID);
+      const owner = isValidOwnerId(o) ? o : PERSONAL_OWNER_ID;
+      await endSession(request, env.DB, owner);
+      return new Response(null, { status: 302, headers: { Location: '/login', 'Set-Cookie': clearSessionCookie(owner) } });
+    }
+    // ---- 利用者が自分のボットをつなぐ ----
+    if (request.method === 'GET' && (url.pathname === '/start' || url.pathname === '/m' || url.pathname === '/m/setup')) {
+      return htmlResponse(START_HTML);
+    }
+    if (request.method === 'GET' && url.pathname === '/api/start/status') {
+      return jsonResponse({ ok: true, accepting: await hasDataKey(env.DATA_KEY) });
+    }
+    if (request.method === 'POST' && url.pathname === '/api/start/register') {
+      return handleStartRegister(request, env);
+    }
+    {
+      const hook = url.pathname.match(/^\/hook\/([A-Za-z0-9_-]{10,24})$/);
+      if (request.method === 'POST' && hook) return handleBotWebhook(request, env, hook[1]!);
+    }
+    {
+      const m = url.pathname.match(/^\/b\/([A-Za-z0-9_-]{10,24})(\/.*)?$/);
+      if (m) return handleBotRoutes(request, env, url, m[1]!, m[2] || '/');
     }
     if (request.method === 'POST' && url.pathname.startsWith('/api/passkey/')) {
       return handlePasskeyApi(request, env, url);
@@ -250,9 +371,6 @@ export default {
     if (request.method === 'GET' && url.pathname === '/share') {
       return htmlResponse(SHARE_HTML);
     }
-    if (request.method === 'GET' && (url.pathname === '/m' || url.pathname === '/m/setup')) {
-      return htmlResponse(MOBILE_SETUP_HTML);
-    }
     {
       const hostedPage = url.pathname.match(/^\/m\/([A-Za-z0-9_-]{6,20})$/);
       if (request.method === 'GET' && hostedPage) {
@@ -275,7 +393,7 @@ export default {
       }
     }
     if (request.method === 'GET' && url.pathname === '/settings') {
-      return htmlResponse(SETTINGS_HTML);
+      return htmlResponse(buildSettingsHtml(''));
     }
     if (request.method === 'GET' && url.pathname === '/privacy') {
       return htmlResponse(PRIVACY_HTML);
@@ -347,28 +465,36 @@ async function handlePasskeyApi(request: Request, env: Env, url: URL): Promise<R
   const origin = url.origin;
   try {
     if (url.pathname === '/api/passkey/register/options') {
-      const options = await registrationOptions(env.DB, String(body.t || ''), rpID);
+      const options = await registrationOptions(env.DB, String(body.t || ''), rpID, async (ownerId) => {
+        if (ownerId === PERSONAL_OWNER_ID) return 'おかえり連絡（自分用）';
+        const row = await getBot(env.DB, ownerId.slice(4));
+        return 'おかえり連絡（' + (row?.bot_name || 'ボット') + '）';
+      });
       if (!options) return jsonResponse({ ok: false, error: 'リンクの期限が切れているか、使用済みです。' }, 400);
       return jsonResponse({ ok: true, options });
     }
     if (url.pathname === '/api/passkey/register/verify') {
-      const ok = await registrationVerify(env.DB, String(body.t || ''), body.response, origin, rpID, String(body.label || ''));
-      if (!ok) return jsonResponse({ ok: false, error: 'パスキーを作れませんでした。' }, 400);
-      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': await createSessionCookie(env.DB) });
+      const owner = await registrationVerify(env.DB, String(body.t || ''), body.response, origin, rpID, String(body.label || ''));
+      if (!owner) return jsonResponse({ ok: false, error: 'パスキーを作れませんでした。' }, 400);
+      return jsonResponse({ ok: true, home: ownerHome(owner) }, 200, { 'Set-Cookie': await createSessionCookie(env.DB, owner) });
     }
     if (url.pathname === '/api/passkey/login/options') {
       const out = await authenticationOptions(env.DB, rpID);
       return jsonResponse({ ok: true, id: out.id, options: out.options });
     }
     if (url.pathname === '/api/passkey/login/verify') {
-      const ok = await authenticationVerify(env.DB, String(body.id || ''), body.response as { id?: string }, origin, rpID);
-      if (!ok) return jsonResponse({ ok: false, error: 'ログインできませんでした。この端末にパスキーがない場合は、LINE で「パスキー登録」と送ってください。' }, 401);
-      return jsonResponse({ ok: true }, 200, { 'Set-Cookie': await createSessionCookie(env.DB) });
+      const owner = await authenticationVerify(env.DB, String(body.id || ''), body.response as { id?: string }, origin, rpID);
+      if (!owner) return jsonResponse({ ok: false, error: 'ログインできませんでした。この端末にパスキーがない場合は、LINE で「パスキー登録」と送ってください。' }, 401);
+      return jsonResponse({ ok: true, home: ownerHome(owner) }, 200, { 'Set-Cookie': await createSessionCookie(env.DB, owner) });
     }
   } catch (err) {
     return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
   }
   return jsonResponse({ ok: false, error: 'not found' }, 404);
+}
+
+function ownerHome(ownerId: string): string {
+  return ownerId.startsWith('bot:') ? '/b/' + ownerId.slice(4) : '/';
 }
 
 async function handlePushApi(request: Request, env: Env, unsubscribe: boolean): Promise<Response> {
@@ -393,9 +519,17 @@ async function runScheduled(env: Env): Promise<void> {
   await ensureSchema(env);
   await cleanupAuth(env.DB);
   try {
-    await sendOwnerReminder(env);
+    await sendOwnerReminder(env, personalCtx(env));
   } catch {
     // 次の回に任せる
+  }
+  for (const row of await listReminderBots(env.DB)) {
+    try {
+      const ctx = await botCtx(env, row);
+      if (ctx) await sendOwnerReminder(env, ctx);
+    } catch {
+      // 1つの失敗で他を止めない
+    }
   }
   try {
     await sendDuePushes(env.DB, 'https://line-notification-home.ymd-hude.workers.dev');
@@ -405,21 +539,22 @@ async function runScheduled(env: Env): Promise<void> {
 }
 
 /** 定時に、持ち主の LINE へ「何時に帰る？」をボタン付きで送る（1日1回） */
-async function sendOwnerReminder(env: Env, now = new Date()): Promise<void> {
-  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
+async function sendOwnerReminder(env: Env, ctx: OwnerCtx, now = new Date()): Promise<void> {
+  const token = ctx.token;
   if (!token) return;
-  const settings = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  const settings = await getOwnerSettings(env.DB, ctx.ownerId);
   const r = settings.reminder;
   if (!r.enabled) return;
   const t = parseHm(r.time);
   const j = jstNow(now);
   if (t === null || !r.days.includes(j.weekday)) return;
   if (j.minutes < t || j.minutes >= t + 120) return;
-  if ((await kvGet(env.DB, 'owner_reminder_last')) === j.date) return;
-  const ownerLineId = await kvGet(env.DB, OWNER_LINE_KEY);
+  const lastKey = ctx.isPersonal ? 'owner_reminder_last' : 'reminder_last_' + ctx.ownerId;
+  if ((await kvGet(env.DB, lastKey)) === j.date) return;
+  const ownerLineId = await ctx.getOwnerLine();
   if (!ownerLineId) return;
-  await kvSet(env.DB, 'owner_reminder_last', j.date);
-  const patterns = await getPersonalPatterns(env.DB);
+  await kvSet(env.DB, lastKey, j.date);
+  const patterns = await getPersonalPatterns(env.DB, ctx.ownerId);
   await linePush(ownerLineId, [arrivalQuestion(patterns, 'おつかれさまです。今日は何時ごろ帰りますか？')], token);
 }
 
@@ -441,7 +576,8 @@ function arrivalQuestion(patterns: { label: string; arrival: string }[], text: s
 }
 
 /** 「パスキー登録」「帰る」と、ボタン（postback）の処理。持ち主だけ */
-async function handleOwnerCommand(event: unknown, token: string, env: Env): Promise<boolean> {
+async function handleOwnerCommand(event: unknown, ctx: OwnerCtx, env: Env): Promise<boolean> {
+  const token = ctx.token;
   const ev = event as {
     type?: string;
     source?: { type?: string; userId?: string };
@@ -458,24 +594,24 @@ async function handleOwnerCommand(event: unknown, token: string, env: Env): Prom
   if (!isRegister && !isGoHome && !data.startsWith('kitaku|')) return false;
 
   const reply = (messages: unknown[]) => lineReplyMessages(ev.replyToken!, messages, token);
-  let owner = await kvGet(env.DB, OWNER_LINE_KEY);
+  let owner = await ctx.getOwnerLine();
 
   if (isRegister) {
-    if (!owner) {
-      // 最初の1人だけ、家族グループのメンバーなら持ち主になれる
-      if (!(await canViewLogs(userId, env, token))) {
+    if (!owner && ctx.isPersonal) {
+      // 自分用だけ: 最初の1人が家族グループのメンバーなら持ち主になれる
+      if (!(await canViewLogs(userId, ctx))) {
         await reply([{ type: 'text', text: 'この操作は持ち主だけができます。' }]);
         return true;
       }
-      await kvSet(env.DB, OWNER_LINE_KEY, userId);
+      await ctx.setOwnerLine(userId);
       owner = userId;
     }
     if (owner !== userId) {
       await reply([{ type: 'text', text: 'この操作は持ち主だけができます。' }]);
       return true;
     }
-    const t = await createRegisterToken(env.DB, userId);
-    const base = 'https://line-notification-home.ymd-hude.workers.dev';
+    const t = await createRegisterToken(env.DB, userId, ctx.ownerId);
+    const base = PUBLIC_ORIGIN;
     await reply([
       {
         type: 'text',
@@ -495,7 +631,7 @@ async function handleOwnerCommand(event: unknown, token: string, env: Env): Prom
     return true;
   }
 
-  const patterns = await getPersonalPatterns(env.DB);
+  const patterns = await getPersonalPatterns(env.DB, ctx.ownerId);
   if (isGoHome) {
     await reply([arrivalQuestion(patterns, '何時ごろ帰りますか？')]);
     return true;
@@ -505,7 +641,7 @@ async function handleOwnerCommand(event: unknown, token: string, env: Env): Prom
     await reply([{ type: 'text', text: '了解です。今日は送りません。送るときは「帰る」と送ってください。' }]);
     return true;
   }
-  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  const custom = await getOwnerSettings(env.DB, ctx.ownerId);
   if (parts[1] === 'a') {
     const i = Number(parts[2]);
     const p = patterns[i];
@@ -533,7 +669,7 @@ async function handleOwnerCommand(event: unknown, token: string, env: Env): Prom
     return true;
   }
   if (parts[1] === 'd') {
-    const result = await sendPersonalMessage(env, {
+    const result = await sendPersonalMessage(env, ctx, {
       patternIndex: Number(parts[2]),
       dinnerKey: parts[3] === 'home' ? 'home' : 'none',
       situationKey: 'none',
@@ -556,6 +692,7 @@ async function handleOwnerCommand(event: unknown, token: string, env: Env): Prom
 /** 作者個人の送信（画面と LINE のボタンの両方から使う） */
 async function sendPersonalMessage(
   env: Env,
+  ctx: OwnerCtx,
   input: {
     patternIndex: number;
     dinnerKey: string;
@@ -566,11 +703,14 @@ async function sendPersonalMessage(
     notifyStyle: string;
   }
 ): Promise<{ ok: true; text: string; styleUsed: string } | { ok: false; error: string; status: number }> {
-  const token = env.LINE_CHANNEL_ACCESS_TOKEN;
-  const toId = env.LINE_TO_ID;
-  if (!token || !toId) return { ok: false, error: 'LINE のトークンか送信先が未設定です。', status: 500 };
-  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
-  const patterns = await getPersonalPatterns(env.DB);
+  const token = ctx.token;
+  const toId = ctx.toId;
+  if (!token) return { ok: false, error: 'LINE のトークンが未設定です。', status: 500 };
+  if (!toId) {
+    return { ok: false, error: '送り先がまだ決まっていません。ボットを家族の LINE グループに招待してください。', status: 400 };
+  }
+  const custom = await getOwnerSettings(env.DB, ctx.ownerId);
+  const patterns = await getPersonalPatterns(env.DB, ctx.ownerId);
   const pattern = patterns[input.patternIndex];
   if (!Number.isInteger(input.patternIndex) || !pattern) return { ok: false, error: '到着パターンが不正です。', status: 400 };
   if (!Object.prototype.hasOwnProperty.call(DINNER_LABELS, input.dinnerKey)) {
@@ -599,7 +739,7 @@ async function sendPersonalMessage(
   const { messages, styleUsed } = buildLineMessages(text, normalizeNotifyStyle(input.notifyStyle));
   const lineRes = await linePush(toId, messages, token);
   const logBase = {
-    ownerId: PERSONAL_OWNER_ID,
+    ownerId: ctx.ownerId,
     toId,
     patternId: pattern.id,
     patternLabel: pattern.label,
@@ -619,6 +759,168 @@ async function sendPersonalMessage(
   const errMsg = `LINE API エラー (${lineRes.status}): ${lineRes.body}`;
   await appendLog(env, { status: 'FAILED', ...logBase, errorMessage: errMsg });
   return { ok: false, error: errMsg, status: 502 };
+}
+
+// ================= 利用者のボット =================
+
+async function handleStartRegister(request: Request, env: Env): Promise<Response> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+  }
+  const r = await createBot(env.DB, env.DATA_KEY, { token: String(body.token || ''), secret: String(body.secret || '') });
+  if (!r.ok) return jsonResponse({ ok: false, error: r.error }, r.status);
+  return jsonResponse({
+    ok: true,
+    id: r.id,
+    botName: r.botName,
+    code: r.code,
+    webhookUrl: PUBLIC_ORIGIN + '/hook/' + r.id
+  });
+}
+
+/** 利用者のボットの Webhook。署名はそのボットのチャネルシークレットで必ず確かめる */
+async function handleBotWebhook(request: Request, env: Env, id: string): Promise<Response> {
+  const row = await getBot(env.DB, id);
+  if (!row) return new Response('Not Found', { status: 404 });
+  const secrets = await unlockBot(row, env.DATA_KEY);
+  if (!secrets) return new Response('Unavailable', { status: 503 });
+  const rawBody = await request.text();
+  if (!(await verifyLineSignature(rawBody, request.headers.get('x-line-signature'), secrets.secret))) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  await touchBotWebhook(env.DB, id);
+  let data: { events?: unknown[] };
+  try {
+    data = JSON.parse(rawBody) as { events?: unknown[] };
+  } catch {
+    return new Response('OK');
+  }
+  for (const ev of Array.isArray(data.events) ? data.events : []) {
+    try {
+      const fresh = (await getBot(env.DB, id)) || row;
+      await handleBotEvent(ev, env, fresh, secrets.token);
+    } catch {
+      // 1件の失敗で他を止めない
+    }
+  }
+  return new Response('OK');
+}
+
+async function handleBotEvent(event: unknown, env: Env, row: BotRow, token: string): Promise<void> {
+  const ev = event as {
+    type?: string;
+    replyToken?: string;
+    source?: { type?: string; userId?: string; groupId?: string; roomId?: string };
+    message?: { type?: string; text?: string };
+  };
+  const src = ev.source || {};
+  const reply = (text: string) =>
+    ev.replyToken ? lineReplyMessages(ev.replyToken, [{ type: 'text', text }], token) : Promise.resolve();
+
+  // 1対1で「はじめる 合言葉」 → 持ち主を決めてパスキーのリンクを渡す
+  if (ev.type === 'message' && src.type === 'user' && src.userId && ev.message?.type === 'text') {
+    const text = String(ev.message.text || '').replace(/[\s　]+/g, ' ').trim();
+    const m = text.match(/^はじめる\s*([A-Za-z0-9]{6})$/);
+    if (m) {
+      if (row.owner_line_id && row.owner_line_id !== src.userId) {
+        await reply('このボットにはすでに持ち主がいます。');
+        return;
+      }
+      if (!(await claimBot(env.DB, row, m[1]!, src.userId))) {
+        await reply('合言葉が違うか、期限（24時間）が切れています。はじめの画面でもう一度2つを貼り付けると、新しい合言葉が出ます。');
+        return;
+      }
+      const t = await createRegisterToken(env.DB, src.userId, botOwnerId(row.id));
+      await reply(
+        '✅ あなたをこのボットの持ち主にしました。\n\n' +
+          '① 次のリンクを開いて、パスキーを作ってください（15分・1回だけ）\n' +
+          PUBLIC_ORIGIN +
+          '/login?t=' +
+          encodeURIComponent(t) +
+          '\n\n② このボットを家族の LINE グループに招待してください。招待したグループが送り先になります（先に招待していたときは、一度グループから外して招待し直してください）。\n\n' +
+          'あとで別の端末にパスキーを作るときは「パスキー登録」と送ってください。'
+      );
+      return;
+    }
+  }
+
+  // グループに招待された → 持ち主が決まっていれば送り先にする
+  if (ev.type === 'join' && (src.groupId || src.roomId)) {
+    if (!row.owner_line_id) {
+      await reply('先に、このボットと1対1のトークで「はじめる 合言葉」を送ってください。');
+      return;
+    }
+    const gid = (src.groupId || src.roomId)!;
+    // 知らない人が自分のグループに招待して送り先を横取りしないよう、持ち主がそのグループにいるときだけ
+    if (!(await isChatMember(gid, row.owner_line_id, token))) {
+      await reply('持ち主がいないグループなので、ここには送りません。持ち主がいる家族グループに招待してください。');
+      return;
+    }
+    await setBotDestination(env.DB, row.id, gid);
+    await reply('✅ このグループに帰宅連絡を送ります。');
+    return;
+  }
+  if (ev.type === 'leave' && (src.groupId || src.roomId) && row.to_id === (src.groupId || src.roomId)) {
+    await setBotDestination(env.DB, row.id, null);
+    return;
+  }
+
+  const ctx = await botCtx(env, row);
+  if (!ctx) return;
+  const handled = await handleOwnerCommand(ev, ctx, env);
+  if (!handled) await handleDirectLogRequest(ev, ctx, env);
+}
+
+/** /b/<id>/... の画面と API（持ち主のパスキーが必要） */
+async function handleBotRoutes(request: Request, env: Env, url: URL, id: string, rest: string): Promise<Response> {
+  const row = await getBot(env.DB, id);
+  if (!row) return new Response('Not Found', { status: 404 });
+  const ownerId = botOwnerId(id);
+  const isPage = request.method === 'GET' && (rest === '/' || rest === '/settings');
+  const blocked = await requireOwner(request, env, url, isPage ? 'page' : 'api', ownerId);
+  if (blocked) return blocked;
+  const base = '/b/' + id;
+
+  if (isPage && rest === '/') {
+    return htmlResponse(buildSendPageHtml({ apiBase: base, botName: row.bot_name || '' }));
+  }
+  if (isPage && rest === '/settings') {
+    return htmlResponse(buildSettingsHtml(base, { botName: row.bot_name || '', hasDestination: !!row.to_id, ownerId }));
+  }
+  if (request.method === 'GET' && rest === '/api/patterns') return handleGetOwnerPatterns(env, ownerId, base + '/settings');
+  if (request.method === 'GET' && rest === '/api/personal/patterns') return handleGetPersonalPatterns(env, ownerId);
+  if (request.method === 'PUT' && rest === '/api/personal/patterns') return handlePutPersonalPatterns(request, env, ownerId);
+  if (request.method === 'GET' && rest === '/api/personal/settings') return handleGetPersonalSettings(env, ownerId);
+  if (request.method === 'PUT' && rest === '/api/personal/settings') return handlePutPersonalSettings(request, env, ownerId);
+  if (request.method === 'POST' && rest === '/api/send') {
+    const ctx = await botCtx(env, row);
+    if (!ctx) return jsonResponse({ ok: false, error: 'いまは送れません（管理者の設定待ち）。' }, 503);
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+    }
+    const r = await sendPersonalMessage(env, ctx, {
+      patternIndex: Number(body.patternIndex),
+      dinnerKey: String(body.dinnerKey ?? ''),
+      situationKey: String(body.situationKey ?? 'none'),
+      hasSchedule: coerceBool(body.hasSchedule),
+      scheduleTime: String(body.scheduleTime ?? '').trim(),
+      scheduleDetail: String(body.scheduleDetail ?? '').trim(),
+      notifyStyle: String(body.notifyStyle ?? 'random')
+    });
+    if (r.ok) return jsonResponse({ ok: true, notifyStyle: r.styleUsed });
+    return jsonResponse({ ok: false, error: r.error }, r.status);
+  }
+  if (request.method === 'POST' && rest === '/api/delete') {
+    await deleteBot(env.DB, id);
+    return jsonResponse({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie(ownerId) });
+  }
+  return new Response('Not Found', { status: 404 });
 }
 
 async function handleHostedRegister(request: Request, env: Env, origin: string): Promise<Response> {
@@ -802,19 +1104,23 @@ async function handleGetPatterns(request: Request, env: Env): Promise<Response> 
       patternLimit: u?.plan === 'premium' ? null : FREE_PATTERN_LIMIT
     });
   }
-  const patterns = await getPersonalPatterns(env.DB);
-  const custom = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+  return handleGetOwnerPatterns(env, PERSONAL_OWNER_ID, '/settings');
+}
+
+async function handleGetOwnerPatterns(env: Env, ownerId: string, settingsPath: string): Promise<Response> {
+  const patterns = await getPersonalPatterns(env.DB, ownerId);
+  const custom = await getOwnerSettings(env.DB, ownerId);
   return jsonResponse({
     patterns,
     patternLimit: null,
     editable: true,
-    settingsPath: '/settings',
+    settingsPath,
     custom
   });
 }
 
-async function handleGetPersonalPatterns(env: Env): Promise<Response> {
-  const patterns = await getPersonalPatterns(env.DB);
+async function handleGetPersonalPatterns(env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
+  const patterns = await getPersonalPatterns(env.DB, ownerId);
   return jsonResponse({
     ok: true,
     patterns,
@@ -825,12 +1131,12 @@ async function handleGetPersonalPatterns(env: Env): Promise<Response> {
   });
 }
 
-async function handleGetPersonalSettings(env: Env): Promise<Response> {
-  const settings = await getOwnerSettings(env.DB, PERSONAL_OWNER_ID);
+async function handleGetPersonalSettings(env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
+  const settings = await getOwnerSettings(env.DB, ownerId);
   return jsonResponse({ ok: true, settings, styles: notifyStyleChoices() });
 }
 
-async function handlePutPersonalSettings(request: Request, env: Env): Promise<Response> {
+async function handlePutPersonalSettings(request: Request, env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
   let body: unknown;
   try {
     body = await request.json();
@@ -838,7 +1144,7 @@ async function handlePutPersonalSettings(request: Request, env: Env): Promise<Re
     return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
   }
   try {
-    const settings = await saveOwnerSettings(env.DB, PERSONAL_OWNER_ID, body);
+    const settings = await saveOwnerSettings(env.DB, ownerId, body);
     return jsonResponse({ ok: true, settings });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -852,7 +1158,7 @@ async function handlePutPersonalSettings(request: Request, env: Env): Promise<Re
   }
 }
 
-async function handlePutPersonalPatterns(request: Request, env: Env): Promise<Response> {
+async function handlePutPersonalPatterns(request: Request, env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -862,9 +1168,9 @@ async function handlePutPersonalPatterns(request: Request, env: Env): Promise<Re
 
   try {
     if (typeof body.preset === 'string' && body.preset) {
-      await applyPatternPreset(env.DB, PERSONAL_OWNER_ID, body.preset);
+      await applyPatternPreset(env.DB, ownerId, body.preset);
       // applyPatternPreset uses free-style insert; re-read
-      const patterns = await getPersonalPatterns(env.DB);
+      const patterns = await getPersonalPatterns(env.DB, ownerId);
       return jsonResponse({ ok: true, patterns });
     }
 
@@ -873,7 +1179,7 @@ async function handlePutPersonalPatterns(request: Request, env: Env): Promise<Re
       const row = item as { label?: string; arrival?: string };
       return { label: String(row.label ?? ''), arrival: String(row.arrival ?? '') };
     });
-    const patterns = await replacePersonalPatterns(env.DB, normalized);
+    const patterns = await replacePersonalPatterns(env.DB, normalized, ownerId);
     return jsonResponse({
       ok: true,
       patterns: patterns.map((r) => ({
@@ -989,7 +1295,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
 
   const authUser = await resolveUser(request, env);
   if (!authUser) {
-    const r = await sendPersonalMessage(env, {
+    const r = await sendPersonalMessage(env, personalCtx(env), {
       patternIndex: Number(body.patternIndex),
       dinnerKey: String(body.dinnerKey ?? ''),
       situationKey: String(body.situationKey ?? 'none'),
@@ -1207,8 +1513,9 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   for (const ev of events) {
     if (token) {
       try {
-        const handled = await handleOwnerCommand(ev, token, env);
-        if (!handled) await handleDirectLogRequest(ev, token, env);
+        const pctx = personalCtx(env);
+        const handled = await handleOwnerCommand(ev, pctx, env);
+        if (!handled) await handleDirectLogRequest(ev, pctx, env);
         await handleGroupLinkEvent(ev, env);
       } catch (err) {
         // 1件の失敗で他のイベントと LINE への 200 応答を止めない。原因は /health と本人への返信で分かるように
@@ -1426,7 +1733,27 @@ const LOG_COLUMNS = `created_at, status, to_id, pattern_id, pattern_label, arriv
 const PERSONAL_LOG_FILTER = `(owner_id = '${PERSONAL_OWNER_ID}' OR (owner_id IS NULL AND (sent_text IS NULL OR sent_text NOT LIKE '%[hosted:%')))`;
 const LEGACY_PERSONAL_LOG_FILTER = `(sent_text IS NULL OR sent_text NOT LIKE '%[hosted:%')`;
 
-async function queryPersonalLogs(env: Env, extraWhere: string, binds: unknown[], limit: number): Promise<LogRow[]> {
+async function queryPersonalLogs(
+  env: Env,
+  extraWhere: string,
+  binds: unknown[],
+  limit: number,
+  ownerId: string = PERSONAL_OWNER_ID
+): Promise<LogRow[]> {
+  if (ownerId !== PERSONAL_OWNER_ID) {
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT ${LOG_COLUMNS} FROM notification_log
+         WHERE owner_id = ?${extraWhere ? ' AND ' + extraWhere : ''}
+         ORDER BY id DESC LIMIT ?`
+      )
+        .bind(ownerId, ...binds, limit)
+        .all<LogRow>();
+      return results ?? [];
+    } catch {
+      return [];
+    }
+  }
   for (const filter of [PERSONAL_LOG_FILTER, LEGACY_PERSONAL_LOG_FILTER]) {
     try {
       const { results } = await env.DB.prepare(
@@ -1446,28 +1773,20 @@ async function queryPersonalLogs(env: Env, extraWhere: string, binds: unknown[],
   return [];
 }
 
-async function getRecentLogs(env: Env, limit: number): Promise<LogRow[]> {
-  return queryPersonalLogs(env, '', [], limit);
+async function getRecentLogs(env: Env, limit: number, ownerId: string = PERSONAL_OWNER_ID): Promise<LogRow[]> {
+  return queryPersonalLogs(env, '', [], limit, ownerId);
 }
 
-async function getLogsSinceDays(env: Env, days: number): Promise<LogRow[]> {
+async function getLogsSinceDays(env: Env, days: number, ownerId: string = PERSONAL_OWNER_ID): Promise<LogRow[]> {
   const since = new Date(Date.now() - (days + 1) * 24 * 3600 * 1000).toISOString();
-  return queryPersonalLogs(env, 'created_at >= ?', [since], 500);
+  return queryPersonalLogs(env, 'created_at >= ?', [since], 500, ownerId);
 }
 
-/** ログを見てよい人か（家族グループのメンバー・送信先本人・LOG_VIEWER_IDS） */
-async function canViewLogs(userId: string, env: Env, token: string): Promise<boolean> {
-  const allow = String(env.LOG_VIEWER_IDS || '')
-    .split(',')
-    .map((v) => v.trim())
-    .filter(Boolean);
-  if (allow.includes(userId)) return true;
-  const toId = String(env.LINE_TO_ID || '');
-  if (!toId) return false;
-  if (toId === userId) return true;
+/** そのグループ（または複数人トーク）に、その人がいるか */
+async function isChatMember(chatId: string, userId: string, token: string): Promise<boolean> {
   let path = '';
-  if (toId.startsWith('C')) path = '/v2/bot/group/' + encodeURIComponent(toId) + '/member/';
-  else if (toId.startsWith('R')) path = '/v2/bot/room/' + encodeURIComponent(toId) + '/member/';
+  if (chatId.startsWith('C')) path = '/v2/bot/group/' + encodeURIComponent(chatId) + '/member/';
+  else if (chatId.startsWith('R')) path = '/v2/bot/room/' + encodeURIComponent(chatId) + '/member/';
   else return false;
   try {
     const res = await fetch('https://api.line.me' + path + encodeURIComponent(userId), {
@@ -1479,7 +1798,19 @@ async function canViewLogs(userId: string, env: Env, token: string): Promise<boo
   }
 }
 
-async function handleDirectLogRequest(event: unknown, token: string, env: Env): Promise<void> {
+/** ログを見てよい人か（家族グループのメンバー・送信先本人・LOG_VIEWER_IDS） */
+async function canViewLogs(userId: string, ctx: OwnerCtx): Promise<boolean> {
+  const token = ctx.token;
+  if (ctx.logViewerIds.includes(userId)) return true;
+  if ((await ctx.getOwnerLine()) === userId) return true;
+  const toId = ctx.toId;
+  if (!toId) return false;
+  if (toId === userId) return true;
+  return isChatMember(toId, userId, token);
+}
+
+async function handleDirectLogRequest(event: unknown, ctx: OwnerCtx, env: Env): Promise<void> {
+  const token = ctx.token;
   const ev = event as {
     type?: string;
     source?: { type?: string };
@@ -1493,11 +1824,11 @@ async function handleDirectLogRequest(event: unknown, token: string, env: Env): 
 
   const text = String(ev.message.text ?? '').trim();
   const chartDays = parseChartCommand(text);
-  const responseText = chartDays ? '' : await buildLogResponseText(text, env);
+  const responseText = chartDays ? '' : await buildLogResponseText(text, env, ctx.ownerId);
   if (!chartDays && !responseText) return;
 
   const userId = String((ev.source as { userId?: string }).userId || '');
-  if (!userId || !(await canViewLogs(userId, env, token))) {
+  if (!userId || !(await canViewLogs(userId, ctx))) {
     await lineReplyMessages(
       ev.replyToken,
       [
@@ -1512,7 +1843,7 @@ async function handleDirectLogRequest(event: unknown, token: string, env: Env): 
   }
 
   if (chartDays) {
-    const rows = await getLogsSinceDays(env, chartDays);
+    const rows = await getLogsSinceDays(env, chartDays, ctx.ownerId);
     await lineReplyMessages(ev.replyToken, [buildChartMessage(rows as ChartLogRow[], chartDays)], token);
     return;
   }
@@ -1531,7 +1862,7 @@ function parseChartCommand(text: string): number {
   return 14;
 }
 
-async function buildLogResponseText(commandText: string, env: Env): Promise<string> {
+async function buildLogResponseText(commandText: string, env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<string> {
   if (!commandText) return '';
   const text = commandText.trim();
   const normalized = text.replace(/\s+/g, ' ');
@@ -1566,27 +1897,27 @@ async function buildLogResponseText(commandText: string, env: Env): Promise<stri
     normalized === '帰った？' ||
     normalized === 'かえった？'
   ) {
-    const rows = await getRecentLogs(env, 1);
+    const rows = await getRecentLogs(env, 1, ownerId);
     return formatLatestLog(rows[0]);
   }
 
   if (normalized === '夕飯' || normalized === '到着' || normalized === '予定') {
-    const rows = await getRecentLogs(env, 1);
+    const rows = await getRecentLogs(env, 1, ownerId);
     return formatLatestField(rows[0], normalized);
   }
 
   if (normalized === '今日' || normalized === 'きょう' || normalized === '本日') {
-    const rows = await getRecentLogs(env, 30);
+    const rows = await getRecentLogs(env, 30, ownerId);
     return formatTodayLogs(rows);
   }
 
   if (normalized === '統計' || normalized === 'よく使う' || normalized === 'まとめ') {
-    const rows = await getRecentLogs(env, 40);
+    const rows = await getRecentLogs(env, 40, ownerId);
     return formatLogStats(rows);
   }
 
   if (normalized === '失敗' || normalized === 'エラー') {
-    const rows = await getRecentLogs(env, 20);
+    const rows = await getRecentLogs(env, 20, ownerId);
     const failed = rows.filter((r) => r.status !== 'SUCCESS');
     if (!failed.length) return '✅ 直近に失敗ログはありません。';
     return formatRecentLogs(failed.slice(0, 5));
@@ -1595,7 +1926,7 @@ async function buildLogResponseText(commandText: string, env: Env): Promise<stri
   const match = normalized.match(/^ログ\s*(\d{1,2})$/);
   if (match) {
     const n = Math.min(20, Math.max(1, parseInt(match[1], 10)));
-    const rows = await getRecentLogs(env, n);
+    const rows = await getRecentLogs(env, n, ownerId);
     return formatRecentLogs(rows);
   }
 

@@ -9,6 +9,7 @@
 - ログは持ち主（`owner_id`）で分ける。作者のログに `/m/` 利用者の送信を混ぜない。
 - 作者用の画面（`/`・`/settings`）と API（`/api/send`・`/api/patterns`・`/api/personal/*`）はパスキー必須（2026-12-07 ymd）。最初の端末は LINE の1対1で「パスキー登録」→15分・1回きりのリンク。最初にそれを送った家族グループのメンバーが持ち主（app_kv の owner_line_user_id）。
 - 定時の自動化（2026-12-07 ymd）: 作者は LINE に「何時に帰る？」がボタン付きで届き、2回押すと家族に送られる（cron 5分ごと、`/settings` で時刻・曜日）。友だちは /app の「毎日のお知らせ」（中身なしの Web Push、宛先と時刻だけ保存）。
+- 利用者ごとのボット（2026-12-08 ymd「利用者ごとの連携と自動通知を、運用しやすく安全に」）: `/start` で自分の公式アカウントの鍵2つを貼る。鍵は DATA_KEY（Worker のシークレット）で暗号化して表 bots へ。Webhook は `/hook/<id>` で必ず署名確認。持ち主は「はじめる ＋ 合言葉」、送り先は持ち主がいるグループに招待されたときだけ。画面と API は `/b/<id>/...`、持ち主は `bot:<id>`（パスキー・設定・ログ・定時もこれで分ける）。
 - `main` に入ると Actions が本番へデプロイ＋D1 マイグレーション。本番反映は ymd のマージで。秘密（トークン等）はシークレットだけに置く。
 
 ## 構成
@@ -17,6 +18,7 @@
 - `src/owner-settings.ts` 題名・夕飯・既定の見た目のカスタム（表 owner_settings）
 - `src/passkey.ts`・`src/login-html.ts` パスキー（@simplewebauthn/server）。`src/webpush.ts` /app のお知らせ。`src/kv.ts` 小さな設定値
 - 0006 の表は実行時にも `ensureSchema` で作る（Actions のマイグレーション手順は出力なしで失敗することがある）
+- `src/bots.ts`（利用者のボットの暗号化保存・持ち主・削除）、`src/start-html.ts`（/start の手順画面）
 - `src/log-chart.ts` LINE で「グラフ」と送ったときの棒グラフ（Flex）
 - `src/page-html.ts` 作者用送信画面、`src/settings-html.ts` 作者用設定
 - リポジトリ直下の `src/Code.gs`（GAS 版）は旧版

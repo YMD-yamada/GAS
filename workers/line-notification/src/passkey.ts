@@ -11,7 +11,6 @@ import { b64url, b64urlDecode, randomToken, sha256b64 } from './kv';
  * 最初の端末は LINE のボットに「パスキー登録」と送って届く一回きりのリンクから作る（合言葉やパスワードは使わない）。
  */
 
-const OWNER = '__personal__';
 const SESSION_COOKIE = 'okaeri_sess';
 const SESSION_DAYS = 180;
 const CHALLENGE_MINUTES = 5;
@@ -40,24 +39,26 @@ export async function passkeyTablesReady(db: D1Database): Promise<boolean> {
   }
 }
 
-export async function createRegisterToken(db: D1Database, lineUserId: string): Promise<string> {
+/** 登録用の一回きりの鍵。line_user_id 列には「持ち主ID|LINEのuserId」を入れる */
+export async function createRegisterToken(db: D1Database, lineUserId: string, ownerId: string): Promise<string> {
   const token = randomToken(24);
   await db
     .prepare('INSERT INTO register_tokens (token_hash, line_user_id, expires_at, used) VALUES (?, ?, ?, 0)')
-    .bind(await sha256b64(token), lineUserId, minutesFromNow(REGISTER_TOKEN_MINUTES))
+    .bind(await sha256b64(token), ownerId + '|' + lineUserId, minutesFromNow(REGISTER_TOKEN_MINUTES))
     .run();
   return token;
 }
 
-async function checkRegisterToken(db: D1Database, token: string): Promise<string | null> {
+async function checkRegisterToken(db: D1Database, token: string): Promise<{ hash: string; ownerId: string } | null> {
   if (!token || token.length > 100) return null;
   const hash = await sha256b64(token);
   const row = await db
-    .prepare('SELECT token_hash, expires_at, used FROM register_tokens WHERE token_hash = ?')
+    .prepare('SELECT token_hash, line_user_id, expires_at, used FROM register_tokens WHERE token_hash = ?')
     .bind(hash)
-    .first<{ token_hash: string; expires_at: string; used: number }>();
+    .first<{ token_hash: string; line_user_id: string; expires_at: string; used: number }>();
   if (!row || row.used || row.expires_at < new Date().toISOString()) return null;
-  return hash;
+  const ownerId = row.line_user_id.includes('|') ? row.line_user_id.split('|')[0]! : '__personal__';
+  return { hash, ownerId };
 }
 
 async function saveChallenge(db: D1Database, id: string, kind: string, challenge: string): Promise<void> {
@@ -80,19 +81,26 @@ async function takeChallenge(db: D1Database, id: string, kind: string): Promise<
   return row.challenge;
 }
 
-export async function registrationOptions(db: D1Database, token: string, rpID: string): Promise<unknown | null> {
-  const hash = await checkRegisterToken(db, token);
-  if (!hash) return null;
+export async function registrationOptions(
+  db: D1Database,
+  token: string,
+  rpID: string,
+  displayName: (ownerId: string) => Promise<string>
+): Promise<unknown | null> {
+  const t = await checkRegisterToken(db, token);
+  if (!t) return null;
+  const hash = t.hash;
   const { results } = await db
     .prepare('SELECT id, transports FROM passkeys WHERE owner_id = ?')
-    .bind(OWNER)
+    .bind(t.ownerId)
     .all<{ id: string; transports: string | null }>();
+  const name = await displayName(t.ownerId);
   const options = await generateRegistrationOptions({
     rpName: 'おかえり連絡',
     rpID,
-    userName: 'okaeri-owner',
-    userDisplayName: 'おかえり連絡（自分用）',
-    userID: new Uint8Array(new TextEncoder().encode(OWNER)),
+    userName: 'okaeri-' + t.ownerId.replace(/[^A-Za-z0-9]/g, '').slice(0, 30),
+    userDisplayName: name,
+    userID: new Uint8Array(new TextEncoder().encode(t.ownerId)),
     attestationType: 'none',
     excludeCredentials: (results ?? []).map((r) => ({ id: r.id })),
     authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' }
@@ -108,11 +116,12 @@ export async function registrationVerify(
   origin: string,
   rpID: string,
   label: string
-): Promise<boolean> {
-  const hash = await checkRegisterToken(db, token);
-  if (!hash) return false;
+): Promise<string | null> {
+  const t = await checkRegisterToken(db, token);
+  if (!t) return null;
+  const hash = t.hash;
   const challenge = await takeChallenge(db, 'reg:' + hash, 'reg');
-  if (!challenge) return false;
+  if (!challenge) return null;
   const v = await verifyRegistrationResponse({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     response: response as any,
@@ -121,7 +130,7 @@ export async function registrationVerify(
     expectedRPID: rpID,
     requireUserVerification: false
   });
-  if (!v.verified) return false;
+  if (!v.verified) return null;
   const cred = v.registrationInfo.credential;
   await db
     .prepare(
@@ -129,7 +138,7 @@ export async function registrationVerify(
     )
     .bind(
       cred.id,
-      OWNER,
+      t.ownerId,
       b64url(cred.publicKey),
       cred.counter,
       JSON.stringify(cred.transports ?? []),
@@ -138,7 +147,7 @@ export async function registrationVerify(
     )
     .run();
   await db.prepare('UPDATE register_tokens SET used = 1 WHERE token_hash = ?').bind(hash).run();
-  return true;
+  return t.ownerId;
 }
 
 export async function authenticationOptions(db: D1Database, rpID: string): Promise<{ id: string; options: unknown }> {
@@ -154,15 +163,15 @@ export async function authenticationVerify(
   response: { id?: string },
   origin: string,
   rpID: string
-): Promise<boolean> {
-  if (!id || !response || typeof response.id !== 'string') return false;
+): Promise<string | null> {
+  if (!id || !response || typeof response.id !== 'string') return null;
   const challenge = await takeChallenge(db, 'auth:' + id, 'auth');
-  if (!challenge) return false;
+  if (!challenge) return null;
   const row = await db
-    .prepare('SELECT id, public_key, counter, transports FROM passkeys WHERE id = ? AND owner_id = ?')
-    .bind(response.id, OWNER)
-    .first<{ id: string; public_key: string; counter: number; transports: string | null }>();
-  if (!row) return false;
+    .prepare('SELECT id, owner_id, public_key, counter, transports FROM passkeys WHERE id = ?')
+    .bind(response.id)
+    .first<{ id: string; owner_id: string; public_key: string; counter: number; transports: string | null }>();
+  if (!row) return null;
   const v = await verifyAuthenticationResponse({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     response: response as any,
@@ -177,22 +186,27 @@ export async function authenticationVerify(
       transports: row.transports ? JSON.parse(row.transports) : undefined
     }
   });
-  if (!v.verified) return false;
+  if (!v.verified) return null;
   await db
     .prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?')
     .bind(v.authenticationInfo.newCounter, new Date().toISOString(), row.id)
     .run();
-  return true;
+  return row.owner_id;
 }
 
-export async function createSessionCookie(db: D1Database): Promise<string> {
+/** 持ち主ごとのクッキー名（自分用と利用者用を同じブラウザで両方使えるように） */
+function cookieName(ownerId: string): string {
+  return ownerId === '__personal__' ? SESSION_COOKIE : SESSION_COOKIE + '_' + ownerId.replace(/[^A-Za-z0-9]/g, '');
+}
+
+export async function createSessionCookie(db: D1Database, ownerId: string): Promise<string> {
   const token = randomToken(32);
   await db
     .prepare('INSERT INTO auth_sessions (token_hash, owner_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .bind(await sha256b64(token), OWNER, new Date().toISOString(), minutesFromNow(SESSION_DAYS * 24 * 60))
+    .bind(await sha256b64(token), ownerId, new Date().toISOString(), minutesFromNow(SESSION_DAYS * 24 * 60))
     .run();
   return (
-    SESSION_COOKIE +
+    cookieName(ownerId) +
     '=' +
     token +
     '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' +
@@ -200,8 +214,8 @@ export async function createSessionCookie(db: D1Database): Promise<string> {
   );
 }
 
-export function clearSessionCookie(): string {
-  return SESSION_COOKIE + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
+export function clearSessionCookie(ownerId: string): string {
+  return cookieName(ownerId) + '=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
 }
 
 function readCookie(request: Request, name: string): string {
@@ -213,22 +227,22 @@ function readCookie(request: Request, name: string): string {
   return '';
 }
 
-export async function hasValidSession(request: Request, db: D1Database): Promise<boolean> {
-  const token = readCookie(request, SESSION_COOKIE);
+export async function hasValidSession(request: Request, db: D1Database, ownerId: string): Promise<boolean> {
+  const token = readCookie(request, cookieName(ownerId));
   if (!token || token.length > 100) return false;
   try {
     const row = await db
-      .prepare('SELECT expires_at FROM auth_sessions WHERE token_hash = ?')
+      .prepare('SELECT expires_at, owner_id FROM auth_sessions WHERE token_hash = ?')
       .bind(await sha256b64(token))
-      .first<{ expires_at: string }>();
-    return !!row && row.expires_at > new Date().toISOString();
+      .first<{ expires_at: string; owner_id: string }>();
+    return !!row && row.owner_id === ownerId && row.expires_at > new Date().toISOString();
   } catch {
     return false;
   }
 }
 
-export async function endSession(request: Request, db: D1Database): Promise<void> {
-  const token = readCookie(request, SESSION_COOKIE);
+export async function endSession(request: Request, db: D1Database, ownerId: string): Promise<void> {
+  const token = readCookie(request, cookieName(ownerId));
   if (!token) return;
   try {
     await db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(await sha256b64(token)).run();
