@@ -48,7 +48,13 @@ export const APP_HTML = `<!DOCTYPE html>
   .stat span { font-size:11px; color:var(--sub); }
   .log { border-top:1px solid var(--line); padding:9px 0; font-size:13px; }
   .log small { color:var(--sub); }
-  .pair { display:grid; grid-template-columns:1fr 1.3fr auto; gap:6px; margin-bottom:6px; align-items:center; }
+  .pair { display:grid; grid-template-columns:auto 1fr 1.3fr auto; gap:6px; margin-bottom:6px; align-items:center; background:var(--bg); border-radius:10px; }
+  .pair.drag { position:relative; z-index:5; box-shadow:0 6px 18px rgba(15,23,42,.18); background:#fff; }
+  .grip { width:28px; height:36px; display:grid; place-items:center; color:var(--sub); font-size:18px; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .savebar { position:fixed; left:0; right:0; bottom:0; z-index:8; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); background:#fff7ed; border-top:2px solid #fdba74; }
+  .savebar-in { max-width:520px; margin:0 auto; display:flex; gap:10px; align-items:center; }
+  .savebar p { flex:1; margin:0; font-size:13px; font-weight:700; color:#9a3412; }
+  .savebar .btn { width:auto; padding:12px 18px; }
   .pair input { padding:8px; font-size:14px; }
   .x { border:0; background:#f1f5f9; border-radius:8px; width:34px; height:36px; font-size:16px; color:var(--sub); }
   .seg { display:flex; gap:6px; }
@@ -198,6 +204,13 @@ export const APP_HTML = `<!DOCTYPE html>
       <button class="btn btn-sub" id="btnShare">ほか</button>
       <button class="btn btn-sub" id="btnCopy">コピー</button>
     </div>
+  </div>
+</div>
+<div class="savebar hide" id="saveBar" role="status">
+  <div class="savebar-in">
+    <p>変更がまだ保存されていません</p>
+    <button class="btn btn-sub" id="saveBarUndo" type="button">戻す</button>
+    <button class="btn btn-main" id="saveBarSave" type="button">保存する</button>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -438,16 +451,51 @@ export const APP_HTML = `<!DOCTYPE html>
   // ---------- 設定 ----------
   function pairs(el, list, aKey, bKey, aPh, bPh) {
     el.innerHTML = list.map(function (x, i) {
-      return '<div class="pair"><input type="text" maxlength="16" data-i="' + i + '" data-k="' + aKey + '" value="' + esc(x[aKey]) + '" placeholder="' + aPh + '" />' +
+      return '<div class="pair" data-row="' + i + '"><span class="grip" title="押したまま上下にずらすと順番を変えられます" aria-label="並べ替え">≡</span><input type="text" maxlength="16" data-i="' + i + '" data-k="' + aKey + '" value="' + esc(x[aKey]) + '" placeholder="' + aPh + '" />' +
         '<input type="text" maxlength="30" data-i="' + i + '" data-k="' + bKey + '" value="' + esc(x[bKey]) + '" placeholder="' + bPh + '" />' +
         '<button class="x" data-del="' + i + '" aria-label="消す">×</button></div>';
     }).join('');
     Array.prototype.forEach.call(el.querySelectorAll('input'), function (inp) {
-      inp.oninput = function () { list[parseInt(inp.getAttribute('data-i'), 10)][inp.getAttribute('data-k')] = inp.value; };
+      inp.oninput = function () { list[parseInt(inp.getAttribute('data-i'), 10)][inp.getAttribute('data-k')] = inp.value; checkDirty(); };
     });
     Array.prototype.forEach.call(el.querySelectorAll('[data-del]'), function (b) {
       b.onclick = function () { if (list.length <= 1) { toast('1つは残してください'); return; } list.splice(parseInt(b.getAttribute('data-del'), 10), 1); renderSet(); };
     });
+    // つまみ（≡）を押したまま上下にずらして並べ替え（指でもマウスでも）
+    Array.prototype.forEach.call(el.querySelectorAll('.grip'), function (g) {
+      g.addEventListener('pointerdown', function (e) {
+        var row = g.parentNode; var rows = Array.prototype.slice.call(el.querySelectorAll('.pair'));
+        var from = rows.indexOf(row); var startY = e.clientY; var h = row.getBoundingClientRect().height + 6; var to = from;
+        e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch (err) {}
+        row.classList.add('drag');
+        function move(ev) {
+          var dy = ev.clientY - startY;
+          to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+          row.style.transform = 'translateY(' + dy + 'px)';
+          rows.forEach(function (r, k) {
+            if (r === row) return;
+            var shift = 0;
+            if (from < to && k > from && k <= to) shift = -h;
+            if (from > to && k < from && k >= to) shift = h;
+            r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+            r.style.transition = 'transform .12s';
+          });
+        }
+        function up() {
+          g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+          if (to !== from) { var item = list.splice(from, 1)[0]; list.splice(to, 0, item); }
+          renderSet();
+        }
+        g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+      });
+    });
+  }
+  // 保存していない変更があるか
+  function draftNow() { var d = clone(draft); d.sign = ($('setSign').value || '').trim(); return d; }
+  function isDirty() { return !!draft && JSON.stringify(draftNow()) !== JSON.stringify(Object.assign(clone(settings), { sign: settings.sign || '' })); }
+  function checkDirty() {
+    var onSet = !$('tab-set').classList.contains('hide');
+    $('saveBar').classList.toggle('hide', !(onSet && isDirty()));
   }
   var draft;
   function renderSet() {
@@ -455,7 +503,12 @@ export const APP_HTML = `<!DOCTYPE html>
     pairs($('setSit'), draft.situations, 'chip', 'text', 'ボタン名', '1行目の文');
     pairs($('setDin'), draft.dinners, 'chip', 'text', 'ボタン名', '夕飯の文');
     $('setSign').value = draft.sign || '';
+    checkDirty();
   }
+  $('setSign').addEventListener('input', checkDirty);
+  window.addEventListener('beforeunload', function (e) { if (!$('tab-set').classList.contains('hide') && isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  $('saveBarSave').onclick = function () { $('btnSaveSet').onclick(); };
+  $('saveBarUndo').onclick = function () { draft = clone(settings); renderSet(); toast('元に戻しました'); };
   $('btnAddArr').onclick = function () { if (draft.arrivals.length >= 16) return toast('16個までです'); draft.arrivals.push({ memo: '', text: '' }); renderSet(); };
   $('btnAddSit').onclick = function () { if (draft.situations.length >= 10) return toast('10個までです'); draft.situations.push({ chip: '', text: '' }); renderSet(); };
   $('btnAddDin').onclick = function () { if (draft.dinners.length >= 6) return toast('6個までです'); draft.dinners.push({ chip: '', text: '', home: false }); renderSet(); };
@@ -466,6 +519,7 @@ export const APP_HTML = `<!DOCTYPE html>
     if (!draft.arrivals.length || !draft.situations.length || !draft.dinners.length) { toast('空の欄があります'); return; }
     draft.sign = ($('setSign').value || '').trim();
     settings = clone(draft); save(KEY_SET, settings); renderSet(); renderSend(); toast('保存しました');
+    return true;
   };
   $('btnResetSet').onclick = function () {
     if (!window.confirm('設定を最初の状態に戻します。よろしいですか？（記録は消えません）')) return;
@@ -535,11 +589,17 @@ export const APP_HTML = `<!DOCTYPE html>
   Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
     b.onclick = function () {
       var t = b.getAttribute('data-tab');
+      if (t !== 'set' && !$('tab-set').classList.contains('hide') && isDirty()) {
+        if (window.confirm('変更がまだ保存されていません。保存してから移動しますか？（キャンセルでこの画面に残ります）')) {
+          if ($('btnSaveSet').onclick() !== true) return;
+        } else { return; }
+      }
       Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (x) { x.classList.toggle('on', x === b); });
       ['send', 'log', 'set'].forEach(function (n) { $('tab-' + n).classList.toggle('hide', n !== t); });
       $('dock').classList.toggle('hide', t !== 'send');
       if (t === 'log') renderLog();
       if (t === 'set') { draft = clone(settings); renderSet(); renderRem(); }
+      checkDirty();
       window.scrollTo(0, 0);
     };
   });
