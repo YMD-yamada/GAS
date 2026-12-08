@@ -58,6 +58,9 @@ export const APP_HTML = `<!DOCTYPE html>
   .hide { display:none !important; }
   .legend { display:flex; gap:12px; font-size:11px; color:var(--sub); margin-top:4px; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .install { border:2px solid var(--main2); }
+  .install ol { margin:6px 0 0; padding-left:1.3em; font-size:13px; line-height:1.7; }
+  .install .x { float:right; border:0; background:none; color:var(--sub); font-size:13px; white-space:nowrap; padding:0 0 4px 8px; }
   .note { font-size:12px; color:var(--sub); line-height:1.6; }
   a { color:var(--main); }
 </style>
@@ -76,6 +79,13 @@ export const APP_HTML = `<!DOCTYPE html>
   </nav>
 
   <section id="tab-send">
+    <div class="card install hide" id="installCard">
+      <button class="x" id="installClose" type="button">閉じる</button>
+      <p class="label">アプリとして置くと便利です</p>
+      <p class="hint" style="margin:0">ホーム画面やデスクトップのアイコンから1回で開けて、まだ連絡していない日はアイコンに印（バッジ）が付きます。</p>
+      <button class="btn btn-main hide" id="installBtn" type="button" style="margin-top:10px">アプリとして置く</button>
+      <ol id="installHow"></ol>
+    </div>
     <div class="card">
       <p class="label"><span class="num">1</span>いまの状況</p>
       <div class="chips" id="sitChips"></div>
@@ -152,6 +162,7 @@ export const APP_HTML = `<!DOCTYPE html>
         <button class="btn btn-sub hide" id="btnRemOff">オフ</button>
       </div>
       <p class="hint" id="remState"></p>
+      <p class="hint">時刻を過ぎてもまだ連絡していない日は、アプリのアイコンに印（バッジ）が付きます（ホーム画面・デスクトップに置いたとき）。</p>
       <p class="hint">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</p>
     </div>
     <div class="card">
@@ -160,10 +171,20 @@ export const APP_HTML = `<!DOCTYPE html>
     </div>
     <button class="btn btn-main" id="btnSaveSet">保存する</button>
     <p class="hint" style="text-align:center"><button class="btn btn-sub" id="btnResetSet" style="margin-top:8px">最初の状態に戻す</button></p>
+    <div class="card">
+      <p class="label">LINE のボットから自動で送りたいとき（上級・約20分）</p>
+      <p class="hint" style="margin:0">このアプリのままで十分使えます。さらに次のようにしたい人だけ、自分の LINE 公式アカウント（無料）をつなぎます。</p>
+      <ol class="note" style="padding-left:1.3em;margin:6px 0">
+        <li>決めた時刻に、ボットが LINE で「何時に帰る？」とボタン付きで聞いてくる</li>
+        <li>ボタンを2回押すだけで、ボットが家族のグループに送る（送り先を選ばなくてよい）</li>
+        <li>ボットに「グラフ」と送ると、帰った時刻のグラフが返ってくる</li>
+      </ol>
+      <p class="hint" style="margin:0 0 8px">手順は画面に1つずつ出ます：公式アカウントを作る → 鍵を2つ貼る → ボットに合言葉を送る → 家族グループに招待。無料プランは月200通までです（グループに送ると人数分を数えます）。</p>
+      <a class="btn btn-sub" href="/start" style="display:block;text-align:center;text-decoration:none">LINE のボットでつかう手順を見る</a>
+    </div>
     <div class="card note">
       <b>このアプリについて</b><br />
       登録・ログインはいりません。設定と記録はこのスマホのブラウザの中だけに保存され、作者を含めて誰にも送られません（「毎日のお知らせ」をオンにしたときだけ、通知の宛先と時刻をサーバーに置きます）。ネットがなくても開けます（送るときは LINE を使います）。<br />
-      LINE で自動送信・LINE からのグラフ返信までしたい人は、<a href="/share">上級者向けの自分専用ボット</a>もあります。<br />
       <a href="/privacy">プライバシーと利用規約</a>
     </div>
   </section>
@@ -281,6 +302,31 @@ export const APP_HTML = `<!DOCTYPE html>
     logs.unshift({ at: new Date().toISOString(), via: via, situation: s.chip || '', arrival: a.text || '', dinner: d.chip || '', home: !!d.home, text: messageText() });
     if (logs.length > 2000) logs.length = 2000;
     save(KEY_LOG, logs);
+    updateBadge();
+  }
+
+  // ---- アイコンの印（バッジ）: お知らせの曜日・時刻を過ぎて、今日まだ連絡していないとき ----
+  function todayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function sentToday() {
+    var now = new Date();
+    return logs.some(function (l) { var t = new Date(l.at); return todayKey(t) === todayKey(now); });
+  }
+  function shouldBadge() {
+    if (typeof rem === 'undefined' || !rem.on || sentToday()) return false;
+    var now = new Date();
+    if (rem.days.indexOf(now.getDay()) < 0) return false;
+    var hm = String(rem.time || '17:30').split(':');
+    return now.getHours() * 60 + now.getMinutes() >= parseInt(hm[0], 10) * 60 + parseInt(hm[1] || '0', 10);
+  }
+  function updateBadge() {
+    var on = shouldBadge();
+    try {
+      if (navigator.setAppBadge) { if (on) navigator.setAppBadge(1).catch(function () {}); else navigator.clearAppBadge().catch(function () {}); }
+    } catch (e) {}
+    // お知らせが届いたとき（アプリが閉じていても）印を付けるか決めるために、今日送ったかを置いておく
+    try {
+      if (window.caches) caches.open('okaeri-state').then(function (c) { return c.put('/app-state/sent', new Response(sentToday() ? todayKey(new Date()) : '')); }).catch(function () {});
+    } catch (e) {}
   }
 
   $('btnLine').onclick = function () {
@@ -443,6 +489,7 @@ export const APP_HTML = `<!DOCTYPE html>
     });
     $('btnRemOn').textContent = rem.on ? '時刻・曜日を保存' : 'お知らせをオンにする';
     $('btnRemOff').classList.toggle('hide', !rem.on);
+    if (typeof updateBadge === 'function') updateBadge();
     $('remState').textContent = rem.on ? '✅ ' + rem.time + ' に、選んだ曜日にお知らせします' : '';
   }
   function keyToBytes(s) {
@@ -497,6 +544,45 @@ export const APP_HTML = `<!DOCTYPE html>
     };
   });
 
+  // ---- ホーム画面・デスクトップに置く案内 ----
+  (function () {
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    if (standalone) return;
+    var KEY_INS = 'okaeri_app_install_closed';
+    try { if (localStorage.getItem(KEY_INS)) return; } catch (e) {}
+    var ua = navigator.userAgent;
+    var how = [];
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && 'ontouchend' in document)) {
+      how = ['Safari で開く（LINE の中で開いているときは、右下の「…」→「Safariで開く」）', '下の「共有」ボタン（□に↑）を押す', '「ホーム画面に追加」→「追加」を押す'];
+    } else if (/Android/.test(ua)) {
+      how = ['Chrome の右上「︙」を押す', '「ホーム画面に追加」または「アプリをインストール」を押す'];
+    } else if (ua.indexOf("Edg/") >= 0) {
+      how = ['右上の「…」を押す', '「アプリ」→「このサイトをアプリとしてインストール」を押す', 'デスクトップやタスクバーにアイコンができます'];
+    } else {
+      how = ['アドレスバーの右にある「インストール」の印を押す（無いときは右上の「︙」→「キャスト、保存、共有」→「ページをアプリとしてインストール」）', 'デスクトップやタスクバーにアイコンができます'];
+    }
+    $('installHow').innerHTML = how.map(function (t) { return '<li>' + t + '</li>'; }).join('');
+    $('installCard').classList.remove('hide');
+    var deferred = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault(); deferred = e;
+      $('installBtn').classList.remove('hide'); $('installHow').classList.add('hide');
+    });
+    $('installBtn').onclick = function () {
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.then(function (r) { if (r && r.outcome === 'accepted') $('installCard').classList.add('hide'); deferred = null; });
+    };
+    window.addEventListener('appinstalled', function () { $('installCard').classList.add('hide'); });
+    $('installClose').onclick = function () {
+      $('installCard').classList.add('hide');
+      try { localStorage.setItem(KEY_INS, '1'); } catch (e) {}
+    };
+  })();
+  updateBadge();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) updateBadge(); });
+  setInterval(updateBadge, 60000);
+
   state.arr = guessArrival();
   renderSend();
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/app-sw.js').catch(function () {}); }
@@ -506,26 +592,36 @@ export const APP_HTML = `<!DOCTYPE html>
 </html>
 `;
 
-export const APP_SW_JS = `const CACHE = 'okaeri-app-v2';
+export const APP_SW_JS = `const CACHE = 'okaeri-app-v3';
 const FILES = ['/app', '/app.webmanifest', '/app-icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'okaeri-state').map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
 // 決めた時刻のお知らせ（中身なしのプッシュ）
+function todayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+async function markBadge() {
+  try {
+    const c = await caches.open('okaeri-state');
+    const r = await c.match('/app-state/sent');
+    const sent = r ? await r.text() : '';
+    if (sent === todayKey(new Date())) return;
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge(1);
+  } catch (err) {}
+}
 self.addEventListener('push', (e) => {
   e.waitUntil(
-    self.registration.showNotification('おかえり連絡', {
+    markBadge().then(() => self.registration.showNotification('おかえり連絡', {
       body: 'そろそろ帰る時間です。タップして家族に連絡しましょう',
       icon: '/app-icon.svg',
       tag: 'okaeri-remind',
       renotify: true,
       data: { url: '/app' }
-    })
+    }))
   );
 });
 self.addEventListener('notificationclick', (e) => {
