@@ -109,7 +109,21 @@ const SCHEMA_0006 = [
   `CREATE TABLE IF NOT EXISTS auth_challenges (id TEXT PRIMARY KEY, kind TEXT NOT NULL, challenge TEXT NOT NULL, expires_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS register_tokens (token_hash TEXT PRIMARY KEY, line_user_id TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, remind_time TEXT NOT NULL, days TEXT NOT NULL, last_sent_date TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`
+  `CREATE TABLE IF NOT EXISTS owner_settings (owner_id TEXT PRIMARY KEY, settings_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  // 0003・0004 も本番に入っていなかったため、ここで用意する（2026-12-08）
+  `CREATE TABLE IF NOT EXISTS users (line_user_id TEXT PRIMARY KEY, display_name TEXT, plan TEXT NOT NULL DEFAULT 'free', created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS destinations (id INTEGER PRIMARY KEY AUTOINCREMENT, user_line_id TEXT NOT NULL, type TEXT NOT NULL, line_id TEXT NOT NULL, label TEXT, is_primary INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_destinations_user ON destinations (user_line_id)`,
+  `CREATE TABLE IF NOT EXISTS time_patterns (id INTEGER PRIMARY KEY AUTOINCREMENT, user_line_id TEXT NOT NULL, sort_order INTEGER NOT NULL, label TEXT NOT NULL, arrival_text TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_time_patterns_user ON time_patterns (user_line_id)`,
+  `CREATE TABLE IF NOT EXISTS usage_monthly (user_line_id TEXT NOT NULL, year_month TEXT NOT NULL, send_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_line_id, year_month))`,
+  `CREATE TABLE IF NOT EXISTS hosted_instances (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, label TEXT, bot_name TEXT, token_iv TEXT NOT NULL, token_ct TEXT NOT NULL, to_id_iv TEXT NOT NULL, to_id_ct TEXT NOT NULL, access_key_hash TEXT NOT NULL)`
+];
+
+/** 列の追加（すでにあれば何もしない） */
+const COLUMN_ADDS: [string, string, string][] = [
+  ['notification_log', 'message_mode', 'TEXT'],
+  ['notification_log', 'owner_id', 'TEXT']
 ];
 let schemaReady = false;
 let schemaError = '';
@@ -119,6 +133,16 @@ async function ensureSchema(env: Env): Promise<void> {
   for (const sql of SCHEMA_0006) {
     try {
       await env.DB.prepare(sql).run();
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  for (const [table, col, type] of COLUMN_ADDS) {
+    try {
+      const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+      if (results && results.length && !results.some((r) => r.name === col)) {
+        await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+      }
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }
@@ -162,7 +186,9 @@ async function handleHealth(env: Env): Promise<Response> {
       passkeys: await check('SELECT 1 FROM passkeys LIMIT 1'),
       register_tokens: await check('SELECT 1 FROM register_tokens LIMIT 1'),
       owner_settings: await check('SELECT 1 FROM owner_settings LIMIT 1'),
-      notification_log_owner: await check('SELECT owner_id FROM notification_log LIMIT 1')
+      notification_log_owner: await check('SELECT owner_id, message_mode FROM notification_log LIMIT 1'),
+      time_patterns: await check('SELECT 1 FROM time_patterns LIMIT 1'),
+      hosted_instances: await check('SELECT 1 FROM hosted_instances LIMIT 1')
     }
   });
 }
