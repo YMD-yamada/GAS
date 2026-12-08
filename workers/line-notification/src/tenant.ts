@@ -161,7 +161,8 @@ export async function ensureDefaultPatterns(
 /** 個人インスタンス向け: D1 のパターンを全置換（最大12件） */
 export async function replacePersonalPatterns(
   db: D1Database,
-  patterns: { label: string; arrival: string }[]
+  patterns: { label: string; arrival: string }[],
+  ownerId: string = PERSONAL_OWNER_ID
 ): Promise<TimePatternRow[]> {
   const cleaned = patterns
     .map((p) => ({
@@ -175,7 +176,7 @@ export async function replacePersonalPatterns(
     throw new Error('パターンを1件以上入力してください。');
   }
 
-  await db.prepare('DELETE FROM time_patterns WHERE user_line_id = ?').bind(PERSONAL_OWNER_ID).run();
+  await db.prepare('DELETE FROM time_patterns WHERE user_line_id = ?').bind(ownerId).run();
   for (let i = 0; i < cleaned.length; i++) {
     const p = cleaned[i];
     await db
@@ -183,18 +184,18 @@ export async function replacePersonalPatterns(
         `INSERT INTO time_patterns (user_line_id, sort_order, label, arrival_text)
          VALUES (?, ?, ?, ?)`
       )
-      .bind(PERSONAL_OWNER_ID, i, p.label, p.arrival)
+      .bind(ownerId, i, p.label, p.arrival)
       .run();
   }
-  return getTimePatterns(db, PERSONAL_OWNER_ID);
+  return getTimePatterns(db, ownerId);
 }
 
 /** 個人運用の到着パターン。テーブル未作成時は内蔵デフォルト */
-export async function getPersonalPatterns(db: D1Database): Promise<
+export async function getPersonalPatterns(db: D1Database, ownerId: string = PERSONAL_OWNER_ID): Promise<
   { id: string; label: string; arrival: string }[]
 > {
   try {
-    let rows = await ensureDefaultPatterns(db, PERSONAL_OWNER_ID, 'premium');
+    let rows = await ensureDefaultPatterns(db, ownerId, 'premium');
     const arrivals = rows.map((r) => r.arrival_text);
     const isLegacyDefault =
       arrivals.length === LEGACY_DEFAULT_ARRIVALS.length &&
@@ -204,9 +205,10 @@ export async function getPersonalPatterns(db: D1Database): Promise<
     if (isLegacyDefault) {
       await replacePersonalPatterns(
         db,
-        PATTERNS.map((p) => ({ label: p.label, arrival: p.arrival }))
+        PATTERNS.map((p) => ({ label: p.label, arrival: p.arrival })),
+        ownerId
       );
-      rows = await getTimePatterns(db, PERSONAL_OWNER_ID);
+      rows = await getTimePatterns(db, ownerId);
     }
 
     if (rows.length) {

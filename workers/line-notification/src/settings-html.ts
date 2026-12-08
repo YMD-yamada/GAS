@@ -1,4 +1,23 @@
-export const SETTINGS_HTML = `<!DOCTYPE html>
+/** 設定画面。base は自分用なら ''、利用者のボットなら '/b/<id>' */
+export function buildSettingsHtml(
+  base: string,
+  bot?: { botName: string; hasDestination: boolean; ownerId: string }
+): string {
+  const B = /^\/b\/[A-Za-z0-9_-]+$/.test(base) ? base : '';
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const botBox = bot
+    ? `<div class="cover"><h2>あなたのボット：${esc(bot.botName || 'ボット')}</h2><ul>
+        <li>送り先：${bot.hasDestination ? '<span class="yes">家族グループに決まっています</span>' : '<span class="no">まだです。ボットを家族の LINE グループに招待してください</span>'}</li>
+        <li>LINE でボットに「帰る」と送ると、ボタンで家族に送れます。「グラフ」で記録のグラフが返ります</li>
+      </ul></div>`
+    : '';
+  const dangerBox = bot
+    ? `<hr class="my-4" /><p class="small fw-semibold mb-1">このボットの登録を消す</p>
+      <p class="hint">ここに預けた鍵・設定・記録・パスキーをすべて消します。元に戻せません。LINE 側のボットは残るので、不要なら LINE Developers で消してください。</p>
+      <button type="button" class="btn btn-outline-danger btn-sm" id="btnDeleteBot">登録を消す</button>`
+    : '';
+  const logoutOwner = bot ? bot.ownerId : '__personal__';
+  return `<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
@@ -43,6 +62,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
   <div class="shell">
     <h1>設定</h1>
     <p class="sub">「家に着く時間」のボタンと、ボタンの名前・LINE に載る文言を自分好みに変えられます。</p>
+    ${botBox}
 
     <div class="cover">
       <h2>この画面で変えられること</h2>
@@ -94,14 +114,15 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 
     <div class="d-grid gap-2 mt-3">
       <button type="button" class="btn btn-success" id="btnSave">保存する</button>
-      <a class="btn btn-outline-primary" href="/demo">お試し画面で確認</a>
-      <a class="btn btn-outline-secondary" href="/">本番の送信画面へ</a>
+      <a class="btn btn-outline-secondary" href="${B || '/'}">送信画面へ</a>
       <a class="btn btn-link" href="/share">紹介ページへ</a>
-      <a class="btn btn-link text-secondary" href="/logout">この端末からログアウト</a>
+      <a class="btn btn-link text-secondary" href="/logout?o=${encodeURIComponent(logoutOwner)}">この端末からログアウト</a>
     </div>
     <p class="msg" id="msg"></p>
+    ${dangerBox}
   </div>
   <script>
+    var BASE = ${JSON.stringify(B)};
     var listEl = document.getElementById('list');
     var msg = document.getElementById('msg');
     var patterns = [];
@@ -145,7 +166,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     }
 
     function load() {
-      fetch('/api/personal/patterns')
+      fetch(BASE + '/api/personal/patterns')
         .then(function (r) { return r.json(); })
         .then(function (data) {
           patterns = (data.patterns || []).map(function (p) {
@@ -166,7 +187,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
             b.className = 'btn btn-sm btn-outline-success';
             b.textContent = pr.label;
             b.addEventListener('click', function () {
-              fetch('/api/personal/patterns', {
+              fetch(BASE + '/api/personal/patterns', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ preset: pr.key })
@@ -196,7 +217,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     });
 
     document.getElementById('btnSave').addEventListener('click', function () {
-      fetch('/api/personal/patterns', {
+      fetch(BASE + '/api/personal/patterns', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ patterns: patterns })
@@ -268,7 +289,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     }
 
     function loadCustom() {
-      fetch('/api/personal/settings')
+      fetch(BASE + '/api/personal/settings')
         .then(function (r) { return r.json(); })
         .then(function (data) {
           (data.styles || []).forEach(function (st) {
@@ -285,7 +306,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     function saveCustom() {
       var body = readCustom();
       if (!body) return Promise.resolve();
-      return fetch('/api/personal/settings', {
+      return fetch(BASE + '/api/personal/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
@@ -301,7 +322,7 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
     document.getElementById('btnResetText').addEventListener('click', function () {
       if (!custom) return;
       custom = { situations: {}, dinner: {}, defaultStyle: 'random', reminder: custom.reminder };
-      fetch('/api/personal/settings', {
+      fetch(BASE + '/api/personal/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(custom)
@@ -318,6 +339,20 @@ export const SETTINGS_HTML = `<!DOCTYPE html>
 
     load();
     loadCustom();
+    var del = document.getElementById('btnDeleteBot');
+    if (del) {
+      del.addEventListener('click', function () {
+        if (!window.confirm('このボットの登録と記録をすべて消します。元に戻せません。よろしいですか？')) return;
+        fetch(BASE + '/api/delete', { method: 'POST' })
+          .then(function (r) { return r.json(); })
+          .then(function (out) {
+            if (!out.ok) throw new Error(out.error || '消せませんでした');
+            location.href = '/start';
+          })
+          .catch(function (e) { setMsg(String(e.message || e), false); });
+      });
+    }
   </script>
 </body>
 </html>`;
+}

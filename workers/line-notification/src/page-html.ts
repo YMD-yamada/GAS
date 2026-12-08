@@ -11,12 +11,16 @@ const SCHEDULE_TIMES = [
 
 /** 本番送信画面 / お試しデモ / スマホBYOKホスト 共通HTML */
 export function buildSendPageHtml(
-  opts: { demo?: boolean; hostedId?: string } = {}
+  opts: { demo?: boolean; hostedId?: string; apiBase?: string; botName?: string } = {}
 ): string {
   const demo = !!opts.demo;
+  const apiBase = opts.apiBase && /^\/b\/[A-Za-z0-9_-]+$/.test(opts.apiBase) ? opts.apiBase : '';
+  const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const hostedId = opts.hostedId ? String(opts.hostedId) : '';
   const hosted = Boolean(hostedId);
-  const title = demo
+  const title = apiBase
+    ? 'おかえり連絡（' + escHtml(opts.botName || '自分のボット') + '）'
+    : demo
     ? 'おかえり連絡（お試し）'
     : hosted
       ? 'おかえり連絡（スマホ用）'
@@ -28,13 +32,18 @@ export function buildSendPageHtml(
       : '';
   const footer = demo
     ? [
-        '<p class="footer-links"><a href="/share">紹介に戻る</a> · <a href="/settings">時間の変え方</a></p>',
+        '<p class="footer-links"><a href="/share">紹介に戻る</a> · <a href="/app">登録なしで使う</a></p>',
         '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">気に入ったら、紹介ページから自分用の始め方を見てください</p>'
       ].join('\n')
     : hosted
       ? [
-          '<p class="footer-links"><a href="/m/setup">設定をやり直す</a> · <a href="/share">紹介</a></p>',
+          '<p class="footer-links"><a href="/start">つなぎ直す</a> · <a href="/share">紹介</a></p>',
           '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">URLを紛失すると送れなくなります。ホーム画面に追加推奨</p>'
+        ].join('\n')
+      : apiBase
+      ? [
+          '<p class="footer-links"><a href="' + apiBase + '/settings">設定</a> · <a href="/privacy">プライバシー</a></p>',
+          '<p class="footer-links" style="margin-top:0.35rem;font-size:0.78rem;opacity:0.85">ホーム画面に追加すると、次からすぐ開けます</p>'
         ].join('\n')
       : [
           '<p class="footer-links"><a href="/share">友人に紹介</a> · <a href="/settings">時間を変える</a> · <a href="/about">説明</a> · <a href="/privacy">プライバシー</a></p>',
@@ -163,6 +172,7 @@ export function buildSendPageHtml(
     ${CLIENT_SCRIPT}
 
     var IS_DEMO = ${demo ? 'true' : 'false'};
+    var API_BASE = ${JSON.stringify(apiBase)};
     var HOSTED_ID = ${JSON.stringify(hostedId)};
     var IS_HOSTED = ${hosted ? 'true' : 'false'};
     var HOSTED_KEY = '';
@@ -627,7 +637,7 @@ export function buildSendPageHtml(
       resetFormDefaults();
     }
 
-    fetch(IS_HOSTED ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/patterns?k=' + encodeURIComponent(HOSTED_KEY)) : '/api/patterns')
+    fetch(IS_HOSTED ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/patterns?k=' + encodeURIComponent(HOSTED_KEY)) : API_BASE + '/api/patterns')
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (!IS_HOSTED && !IS_DEMO && data && data.custom) applyCustom(data.custom);
@@ -664,7 +674,7 @@ export function buildSendPageHtml(
       btnSend.textContent = '送信中...';
       var sendUrl = IS_HOSTED
         ? ('/api/hosted/' + encodeURIComponent(HOSTED_ID) + '/send')
-        : '/api/send';
+        : API_BASE + '/api/send';
       var payload = {
           patternIndex: selectedIndex,
           dinnerKey: getDinnerKey(),

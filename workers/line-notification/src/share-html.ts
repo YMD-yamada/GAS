@@ -263,19 +263,19 @@ export const SHARE_HTML = `<!DOCTYPE html>
       <span class="tag">スマホしかない人</span>
       <h2>スマホだけで始める</h2>
       <p>
-        PCがなくても大丈夫です。自分の Messaging API チャネルを作り、トークンを貼ると
-        <strong>このサイト上に自分専用の送信画面</strong>ができます（作者の公式LINEには乗りません）。
+        PCがなくても大丈夫です。自分の LINE 公式アカウント（無料）を作って鍵を2つ貼ると、
+        <strong>自分のボットが家族グループに自動で送る</strong>ようになります（作者の公式LINEには乗りません）。
       </p>
       <ol>
         <li>スマホのブラウザで下のボタンを開く</li>
-        <li>LINE Developers で自分の箱を作る</li>
-        <li>トークンと送信先を貼る → 発行されたURLをブックマーク</li>
+        <li>画面の手順どおりに公式アカウントを作り、鍵を2つ貼る</li>
+        <li>ボットに「はじめる ＋ 合言葉」を送り、パスキーを作る → 家族グループに招待</li>
       </ol>
       <div class="cta" style="margin:0.85rem 0 0">
-        <a class="btn btn-main" href="/m/setup">スマホではじめる</a>
+        <a class="btn btn-main" href="/start">スマホではじめる</a>
       </div>
       <p style="margin-top:0.65rem;font-size:0.86rem;color:var(--muted);line-height:1.5">
-        発行URLには鍵が含まれます。紛失すると送れなくなります。あとからPCの Setup App に移行することもできます。
+        鍵はサーバーで暗号化して保存し、設定画面はあなたのパスキーでしか開けません。
       </p>
     </div>
 
@@ -293,7 +293,7 @@ export const SHARE_HTML = `<!DOCTYPE html>
     <p class="foot">
       <a href="/app">いますぐ使う</a> ·
       <a href="/demo">お試し</a> ·
-      <a href="/m/setup">スマホではじめる（上級）</a> ·
+      <a href="/start">自分のボットでつかう（上級）</a> ·
       <a href="/about">説明</a> ·
       <a href="/privacy">プライバシー</a>
     </p>

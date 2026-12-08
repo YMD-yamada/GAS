@@ -25,14 +25,14 @@ export const LOGIN_HTML = `<!DOCTYPE html>
 <body>
 <div class="box">
   <img src="/app-icon.svg" alt="" />
-  <h1 id="title">おかえり連絡（自分用）</h1>
+  <h1 id="title">おかえり連絡</h1>
   <p id="lead">この画面は持ち主だけが使えます。パスキー（指紋・顔・画面ロック）でログインしてください。</p>
   <button id="btn">パスキーでログイン</button>
   <p class="msg" id="msg"></p>
   <div class="how" id="how">
     <b>はじめての端末のとき</b>
     <ol>
-      <li>スマホの LINE で、帰宅連絡のボットとの1対1トークを開く</li>
+      <li>スマホの LINE で、帰宅連絡のボット（自分の LINE 公式アカウント）との1対1トークを開く</li>
       <li>「パスキー登録」と送る</li>
       <li>返ってきたリンクを、パスキーを作りたい端末で開く（15分以内）</li>
     </ol>
@@ -43,6 +43,7 @@ export const LOGIN_HTML = `<!DOCTYPE html>
 (function () {
   var params = new URLSearchParams(location.search);
   var token = params.get('t') || '';
+  var hasNext = !!params.get('next');
   var next = params.get('next') || '/';
   if (!/^\\/[A-Za-z0-9_\\/-]*$/.test(next)) next = '/';
   var btn = document.getElementById('btn');
@@ -102,7 +103,7 @@ export const LOGIN_HTML = `<!DOCTYPE html>
             }
           });
         })
-        .then(function () { say('パスキーを作りました。開きます…', true); location.replace(next); })
+        .then(function (j) { say('パスキーを作りました。開きます…', true); location.replace(hasNext ? next : ((j && j.home) || '/')); })
         .catch(function (e) { btn.disabled = false; say(String((e && e.message) || e) + '（リンクの期限切れなら、LINE でもう一度「パスキー登録」と送ってください）'); });
     };
     return;
@@ -135,7 +136,7 @@ export const LOGIN_HTML = `<!DOCTYPE html>
           }
         });
       })
-      .then(function () { location.replace(next); })
+      .then(function (j) { location.replace(hasNext ? next : ((j && j.home) || '/')); })
       .catch(function (e) { btn.disabled = false; say(String((e && e.message) || e)); });
   };
 })();
