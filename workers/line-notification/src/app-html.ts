@@ -714,6 +714,7 @@ self.addEventListener('fetch', (e) => {
 export const APP_MANIFEST = `{
   "name": "おかえり連絡",
   "short_name": "おかえり連絡",
+  "id": "/app",
   "start_url": "/app",
   "scope": "/app",
   "display": "standalone",
