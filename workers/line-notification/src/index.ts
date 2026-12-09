@@ -403,9 +403,13 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/manifest.json') {
       return jsonResponse({
-        name: 'おかえり連絡',
-        short_name: 'おかえり連絡',
+        // 友だち向けの /app と見分けられるよう、名前を変える（同じ名前だとホーム画面で区別できない）
+        id: '/',
+        name: 'おかえり連絡 LINE版（自分用）',
+        short_name: '帰宅LINE',
         start_url: '/',
+        scope: '/',
+        icons: [{ src: '/app-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
         display: 'standalone',
         background_color: '#f8f9fa',
         theme_color: '#198754',
