@@ -260,6 +260,17 @@ export function buildSendPageHtml(
     }
 
     function hasSchedule() { return selectedMode === 'schedule'; }
+    var CATEGORY_LABELS = { none: '通常', overtime: '残業', late: '遅れ', drinking: '飲み会', errand: '寄り道', schedule: '予定あり' };
+    /** サーバーの categoryFor と同じ決め方 */
+    function currentCategory() {
+      if (hasSchedule()) return 'schedule';
+      if (selectedMode && selectedMode !== 'none') return selectedMode;
+      var p = patterns[selectedIndex] || {};
+      var label = String(p.label || '');
+      if (label.indexOf('定時') >= 0) return 'none';
+      if (label.indexOf('残業') >= 0) return 'overtime';
+      return selectedIndex > 0 ? 'overtime' : 'none';
+    }
     function situationKeyForApi() { return hasSchedule() ? 'none' : selectedMode; }
 
     function nowMinutesJst() {
@@ -585,10 +596,11 @@ export function buildSendPageHtml(
         preview.innerHTML = '';
         preview.classList.add('empty');
       } else if (selectedNotifyStyle === 'auto') {
-        var autoStyle = CATEGORY_STYLES[selectedMode] || 'flexHeader';
+        var autoCat = currentCategory();
+        var autoStyle = CATEGORY_STYLES[autoCat] || 'flexHeader';
         preview.innerHTML = renderMockHtml(autoStyle, lines);
         preview.classList.remove('empty');
-        if (previewStageLabel) previewStageLabel.textContent = '区分ごと：' + (STYLE_HINT[autoStyle] || '');
+        if (previewStageLabel) previewStageLabel.textContent = '区分ごと（' + (CATEGORY_LABELS[autoCat] || '') + '）：' + (STYLE_HINT[autoStyle] || '');
       } else {
         preview.innerHTML = renderMockHtml(selectedNotifyStyle, lines);
         preview.classList.remove('empty');
