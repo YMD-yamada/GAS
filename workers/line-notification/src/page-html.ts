@@ -1,4 +1,4 @@
-import { getMessageBuilderClientScript, NOTIFY_STYLES } from './message-builder';
+import { DEFAULT_CATEGORY_STYLES, getMessageBuilderClientScript, NOTIFY_STYLES } from './message-builder';
 import { UI_STYLES } from './ui-styles';
 
 const CLIENT_SCRIPT = getMessageBuilderClientScript();
@@ -139,7 +139,7 @@ export function buildSendPageHtml(
 
     <section class="section" aria-labelledby="styleLabel">
       <p class="section-label" id="styleLabel"><span class="step-num">4</span>通知の見た目</p>
-      <p class="section-hint">選ぶとすぐ下のプレビューに反映されます。ランダムは送信のたびに変わります</p>
+      <p class="section-hint">選ぶとすぐ下のプレビューに反映されます。「区分ごと」は残業・通常などで見た目が変わり、設定で区分ごとに選べます</p>
       <div class="chip-grid" id="styleGroup" role="group" aria-label="通知の見た目"></div>
     </section>
 
@@ -185,7 +185,8 @@ export function buildSendPageHtml(
     var SCHEDULE_TIMES = ${JSON.stringify(SCHEDULE_TIMES)};
     var NOTIFY_STYLES = ${JSON.stringify(NOTIFY_STYLES)};
     var DINNER_TEXT = { home: '家で食べます', none: 'いりません' };
-    var DEFAULT_STYLE = 'random';
+    var DEFAULT_STYLE = 'auto';
+    var CATEGORY_STYLES = ${JSON.stringify(DEFAULT_CATEGORY_STYLES)};
 
     /** 設定画面で変えたボタン名・文言を反映する */
     function applyCustom(c) {
@@ -204,11 +205,12 @@ export function buildSendPageHtml(
           var lab = document.querySelector('label[for="d-' + k + '"]');
           if (lab && v.chip) lab.textContent = v.chip;
         });
-        if (c.defaultStyle) DEFAULT_STYLE = c.defaultStyle;
+        if (c.defaultStyle) DEFAULT_STYLE = c.defaultStyle === 'random' ? 'auto' : c.defaultStyle;
+        if (c.categoryStyles) Object.keys(c.categoryStyles).forEach(function (k) { CATEGORY_STYLES[k] = c.categoryStyles[k]; });
       } catch (e) {}
     }
     var STYLE_HINT = {
-      random: '送信のたびに見た目が変わります',
+      auto: '区分（通常・残業・遅れ・飲み会・寄り道・予定あり）ごとに決まった見た目',
       text: 'いつものトーク吹き出し',
       flexCenter: '白カード・中央揃え',
       flexHeader: '緑の見出しつきカード',
@@ -222,7 +224,7 @@ export function buildSendPageHtml(
     var selectedIndex = 0;
     var selectedMode = 'none';
     var selectedScheduleTime = '';
-    var selectedNotifyStyle = 'random';
+    var selectedNotifyStyle = 'auto';
     var patternGroup = document.getElementById('patternGroup');
     var scheduleTimeGroup = document.getElementById('scheduleTimeGroup');
     var styleGroup = document.getElementById('styleGroup');
@@ -395,7 +397,7 @@ export function buildSendPageHtml(
       NOTIFY_STYLES.forEach(function (s) {
         var btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'chip' + (s.id === 'random' ? ' wide' : '');
+        btn.className = 'chip' + (s.id === 'auto' ? ' wide' : '');
         btn.setAttribute('data-style', s.id);
         btn.textContent = s.label;
         btn.addEventListener('click', function () { setNotifyStyle(s.id); });
@@ -404,7 +406,7 @@ export function buildSendPageHtml(
     }
 
     function setNotifyStyle(id) {
-      selectedNotifyStyle = id || 'random';
+      selectedNotifyStyle = id || 'auto';
       styleGroup.querySelectorAll('.chip').forEach(function (btn) {
         btn.classList.toggle('active', btn.getAttribute('data-style') === selectedNotifyStyle);
       });
@@ -582,9 +584,11 @@ export function buildSendPageHtml(
       if (!text) {
         preview.innerHTML = '';
         preview.classList.add('empty');
-      } else if (selectedNotifyStyle === 'random') {
-        preview.innerHTML = renderRandomMosaic(lines);
+      } else if (selectedNotifyStyle === 'auto') {
+        var autoStyle = CATEGORY_STYLES[selectedMode] || 'flexHeader';
+        preview.innerHTML = renderMockHtml(autoStyle, lines);
         preview.classList.remove('empty');
+        if (previewStageLabel) previewStageLabel.textContent = '区分ごと：' + (STYLE_HINT[autoStyle] || '');
       } else {
         preview.innerHTML = renderMockHtml(selectedNotifyStyle, lines);
         preview.classList.remove('empty');

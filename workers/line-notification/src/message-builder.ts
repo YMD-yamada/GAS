@@ -136,6 +136,7 @@ export function getSendButtonLabel(): string {
 }
 
 export type NotifyStyleId =
+  | 'auto'
   | 'random'
   | 'text'
   | 'flexCenter'
@@ -147,7 +148,7 @@ export type NotifyStyleId =
   | 'flexBadge';
 
 export const NOTIFY_STYLES: { id: NotifyStyleId; label: string; concrete?: boolean }[] = [
-  { id: 'random', label: 'ランダム' },
+  { id: 'auto', label: '区分ごと（おすすめ）' },
   { id: 'text', label: 'ふつう', concrete: true },
   { id: 'flexCenter', label: 'カード中央', concrete: true },
   { id: 'flexHeader', label: '見出しつき', concrete: true },
@@ -158,21 +159,49 @@ export const NOTIFY_STYLES: { id: NotifyStyleId; label: string; concrete?: boole
   { id: 'flexBadge', label: 'バッジ', concrete: true }
 ];
 
-const CONCRETE_STYLES = NOTIFY_STYLES.filter((s) => s.concrete).map((s) => s.id) as Exclude<
-  NotifyStyleId,
-  'random'
->[];
+export type ConcreteStyleId = Exclude<NotifyStyleId, 'random' | 'auto'>;
 
-export function normalizeNotifyStyle(raw: string): NotifyStyleId {
-  const id = String(raw || 'random') as NotifyStyleId;
-  if (NOTIFY_STYLES.some((s) => s.id === id)) return id;
-  return 'random';
+/** 区分（いまの状況＋予定あり）。区分ごとに見た目を決める（2026-12-14 ymd「ランダムでなく残業・通常などの区分で分ける」） */
+export const STYLE_CATEGORIES: { key: string; label: string }[] = [
+  { key: 'none', label: '通常（そのまま帰る）' },
+  { key: 'overtime', label: '残業' },
+  { key: 'late', label: '遅れ' },
+  { key: 'drinking', label: '飲み会' },
+  { key: 'errand', label: '寄り道' },
+  { key: 'schedule', label: '予定あり' }
+];
+
+/** 区分ごとの見た目の既定。ひと目で区分がわかる色にする */
+export const DEFAULT_CATEGORY_STYLES: Record<string, ConcreteStyleId> = {
+  none: 'flexHeader', // 緑の見出し＝いつもどおり
+  overtime: 'flexNight', // 暗いカード＝残業
+  late: 'flexBadge', // 青バッジ＝遅れ
+  drinking: 'flexSoft', // やわらか＝飲み会
+  errand: 'flexList', // リスト＝寄り道
+  schedule: 'flexSplit' // 2列＝予定と時刻
+};
+
+export function isConcreteStyle(id: string): id is ConcreteStyleId {
+  return NOTIFY_STYLES.some((s) => s.concrete && s.id === id);
 }
 
-export function resolveConcreteNotifyStyle(style: NotifyStyleId): Exclude<NotifyStyleId, 'random'> {
-  if (style !== 'random') return style;
-  const i = Math.floor(Math.random() * CONCRETE_STYLES.length);
-  return CONCRETE_STYLES[i] ?? 'text';
+export function normalizeNotifyStyle(raw: string): NotifyStyleId {
+  const id = String(raw || 'auto') as NotifyStyleId;
+  if (id === 'random') return 'auto'; // ランダムはやめた。前の設定は「区分ごと」に読み替える
+  if (NOTIFY_STYLES.some((s) => s.id === id)) return id;
+  return 'auto';
+}
+
+/** 区分（none / overtime / … / schedule）から見た目を決める */
+export function resolveConcreteNotifyStyle(
+  style: NotifyStyleId,
+  category = 'none',
+  map?: Record<string, string>
+): ConcreteStyleId {
+  if (style !== 'auto' && style !== 'random') return style;
+  const chosen = map?.[category];
+  if (chosen && isConcreteStyle(chosen)) return chosen;
+  return DEFAULT_CATEGORY_STYLES[category] ?? 'flexHeader';
 }
 
 function splitMessageLines(text: string): string[] {
@@ -193,9 +222,11 @@ function flexBubble(
 /** LINE 送信用メッセージ配列を組み立てる */
 export function buildLineMessages(
   text: string,
-  styleInput: string
-): { messages: unknown[]; styleUsed: Exclude<NotifyStyleId, 'random'> } {
-  const styleUsed = resolveConcreteNotifyStyle(normalizeNotifyStyle(styleInput));
+  styleInput: string,
+  category = 'none',
+  map?: Record<string, string>
+): { messages: unknown[]; styleUsed: ConcreteStyleId } {
+  const styleUsed = resolveConcreteNotifyStyle(normalizeNotifyStyle(styleInput), category, map);
   const lines = splitMessageLines(text);
   const title = lines[0] || 'おかえり連絡';
   const detail = lines.slice(1);

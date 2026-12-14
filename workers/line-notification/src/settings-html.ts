@@ -107,6 +107,10 @@ export function buildSettingsHtml(
 
     <p class="small fw-semibold mb-1 mt-3">通知の見た目（いつもの）</p>
     <select class="form-select" id="defStyle" style="max-width:240px"></select>
+    <div id="catBox" class="mt-2">
+      <p class="hint mb-1">「区分ごと」のときの見た目です。区分ごとに色や形が変わるので、届いたカードを見ただけで残業か通常かが分かります。</p>
+      <div id="catList"></div>
+    </div>
     <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="btnResetText">文言を最初の状態に戻す</button>
 
     <hr class="my-4" />
@@ -330,6 +334,23 @@ export function buildSettingsHtml(
     var sitList = document.getElementById('sitList');
     var dinList = document.getElementById('dinList');
     var defStyle = document.getElementById('defStyle');
+    var catBox = document.getElementById('catBox');
+    var catList = document.getElementById('catList');
+    var STYLE_LIST = [];
+    var CATEGORIES = [];
+    function renderCats() {
+      if (!custom) return;
+      var cs = custom.categoryStyles || {};
+      catList.innerHTML = CATEGORIES.map(function (c) {
+        var opts = STYLE_LIST.filter(function (st) { return st.id !== 'auto'; }).map(function (st) {
+          return '<option value="' + st.id + '"' + (cs[c.key] === st.id ? ' selected' : '') + '>' + st.label + '</option>';
+        }).join('');
+        return '<div class="row-item" style="grid-template-columns:1fr 1.2fr"><span class="small fw-semibold">' + c.label + '</span>' +
+          '<select class="form-select form-select-sm" data-cat="' + c.key + '">' + opts + '</select></div>';
+      }).join('');
+      catBox.style.display = defStyle.value === 'auto' ? '' : 'none';
+    }
+    defStyle.addEventListener('change', function () { catBox.style.display = defStyle.value === 'auto' ? '' : 'none'; });
 
     function pairRow(group, key, a, b, maxA, maxB) {
       return '<div class="row-item" style="grid-template-columns:1fr 1.4fr">' +
@@ -348,7 +369,8 @@ export function buildSettingsHtml(
         var v = custom.dinner[k] || { chip: '', text: '' };
         return pairRow('din', k, v.chip, v.text, 16, 30);
       }).join('');
-      defStyle.value = custom.defaultStyle || 'random';
+      defStyle.value = custom.defaultStyle === 'random' ? 'auto' : (custom.defaultStyle || 'auto');
+      renderCats();
       var rem = custom.reminder || { enabled: false, time: '17:30', days: [1, 2, 3, 4, 5] };
       document.getElementById('remOn').checked = !!rem.enabled;
       document.getElementById('remTime').value = rem.time || '17:30';
@@ -366,6 +388,8 @@ export function buildSettingsHtml(
         if (g === 'din') custom.dinner[k][f === 'a' ? 'chip' : 'text'] = inp.value;
       });
       custom.defaultStyle = defStyle.value;
+      custom.categoryStyles = custom.categoryStyles || {};
+      catList.querySelectorAll('[data-cat]').forEach(function (sel) { custom.categoryStyles[sel.getAttribute('data-cat')] = sel.value; });
       custom.reminder = {
         enabled: document.getElementById('remOn').checked,
         time: document.getElementById('remTime').value || '17:30',
@@ -380,6 +404,8 @@ export function buildSettingsHtml(
       fetch(BASE + '/api/personal/settings')
         .then(function (r) { return r.json(); })
         .then(function (data) {
+          STYLE_LIST = data.styles || [];
+          CATEGORIES = data.categories || [];
           (data.styles || []).forEach(function (st) {
             var o = document.createElement('option');
             o.value = st.id; o.textContent = st.label;
@@ -409,7 +435,7 @@ export function buildSettingsHtml(
 
     document.getElementById('btnResetText').addEventListener('click', function () {
       if (!custom) return;
-      custom = { situations: {}, dinner: {}, defaultStyle: 'random', reminder: custom.reminder };
+      custom = { situations: {}, dinner: {}, defaultStyle: 'auto', reminder: custom.reminder };
       fetch(BASE + '/api/personal/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
