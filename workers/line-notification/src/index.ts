@@ -82,6 +82,7 @@ import { START_HTML } from './start-html';
 import {
   getOwnerSettings,
   notifyStyleChoices,
+  styleCategories,
   saveOwnerSettings,
   situationTitles,
   type OwnerSettings
@@ -740,7 +741,12 @@ async function sendPersonalMessage(
     situationKey: input.situationKey,
     titles: situationTitles(custom)
   });
-  const { messages, styleUsed } = buildLineMessages(text, normalizeNotifyStyle(input.notifyStyle));
+  const { messages, styleUsed } = buildLineMessages(
+    text,
+    normalizeNotifyStyle(input.notifyStyle),
+    input.hasSchedule ? 'schedule' : input.situationKey,
+    custom.categoryStyles
+  );
   const lineRes = await linePush(toId, messages, token);
   const logBase = {
     ownerId: ctx.ownerId,
@@ -915,7 +921,7 @@ async function handleBotRoutes(request: Request, env: Env, url: URL, id: string,
       hasSchedule: coerceBool(body.hasSchedule),
       scheduleTime: String(body.scheduleTime ?? '').trim(),
       scheduleDetail: String(body.scheduleDetail ?? '').trim(),
-      notifyStyle: String(body.notifyStyle ?? 'random')
+      notifyStyle: String(body.notifyStyle ?? 'auto')
     });
     if (r.ok) return jsonResponse({ ok: true, notifyStyle: r.styleUsed });
     return jsonResponse({ ok: false, error: r.error }, r.status);
@@ -1040,7 +1046,7 @@ async function handleHostedSend(request: Request, env: Env, instanceId: string):
   const scheduleTime = String(body.scheduleTime ?? '').trim();
   const scheduleDetail = String(body.scheduleDetail ?? '').trim();
   const situationKey = String(body.situationKey ?? 'none');
-  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'random'));
+  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'auto'));
   const messageMode = resolveMessageMode(hasSchedule);
 
   if (!Number.isInteger(patternIndex) || patternIndex < 0 || patternIndex >= patterns.length) {
@@ -1070,7 +1076,7 @@ async function handleHostedSend(request: Request, env: Env, instanceId: string):
     scheduleDetail,
     situationKey
   });
-  const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
+  const { messages, styleUsed } = buildLineMessages(text, notifyStyle, hasSchedule ? 'schedule' : situationKey);
   const lineRes = await linePushWithToken(unlocked.creds.toId, messages, unlocked.creds.token);
   const logBase = {
     ownerId: unlocked.ownerId,
@@ -1137,7 +1143,7 @@ async function handleGetPersonalPatterns(env: Env, ownerId: string = PERSONAL_OW
 
 async function handleGetPersonalSettings(env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
   const settings = await getOwnerSettings(env.DB, ownerId);
-  return jsonResponse({ ok: true, settings, styles: notifyStyleChoices() });
+  return jsonResponse({ ok: true, settings, styles: notifyStyleChoices(), categories: styleCategories() });
 }
 
 async function handlePutPersonalSettings(request: Request, env: Env, ownerId: string = PERSONAL_OWNER_ID): Promise<Response> {
@@ -1306,7 +1312,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
       hasSchedule: coerceBool(body.hasSchedule),
       scheduleTime: String(body.scheduleTime ?? '').trim(),
       scheduleDetail: String(body.scheduleDetail ?? '').trim(),
-      notifyStyle: String(body.notifyStyle ?? 'random')
+      notifyStyle: String(body.notifyStyle ?? 'auto')
     });
     if (r.ok) return jsonResponse({ ok: true, notifyStyle: r.styleUsed });
     return jsonResponse({ ok: false, error: r.error }, r.status);
@@ -1373,7 +1379,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   const scheduleTime = String(body.scheduleTime ?? '').trim();
   const scheduleDetail = String(body.scheduleDetail ?? '').trim();
   const situationKey = String(body.situationKey ?? 'none');
-  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'random'));
+  const notifyStyle = normalizeNotifyStyle(String(body.notifyStyle ?? 'auto'));
   const messageMode = resolveMessageMode(hasSchedule);
 
   if (!Number.isInteger(patternIndex) || patternIndex < 0 || patternIndex >= patterns.length) {
@@ -1412,7 +1418,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     titles: custom ? situationTitles(custom) : undefined
   });
 
-  const { messages, styleUsed } = buildLineMessages(text, notifyStyle);
+  const { messages, styleUsed } = buildLineMessages(text, notifyStyle, hasSchedule ? 'schedule' : situationKey);
   const lineRes = await linePush(toId, messages, token);
   const logBase = {
     ownerId,

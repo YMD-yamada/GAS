@@ -1,4 +1,14 @@
-import { DINNER_LABELS, NOTIFY_STYLES, SITUATION_TITLES, normalizeNotifyStyle, type NotifyStyleId } from './message-builder';
+import {
+  DEFAULT_CATEGORY_STYLES,
+  DINNER_LABELS,
+  NOTIFY_STYLES,
+  SITUATION_TITLES,
+  STYLE_CATEGORIES,
+  isConcreteStyle,
+  normalizeNotifyStyle,
+  type ConcreteStyleId,
+  type NotifyStyleId
+} from './message-builder';
 
 /** 画面と文面のカスタム設定（持ち主ごと） */
 export type OwnerSettings = {
@@ -8,6 +18,8 @@ export type OwnerSettings = {
   dinner: { home: { chip: string; text: string }; none: { chip: string; text: string } };
   /** 通知の見た目の既定 */
   defaultStyle: NotifyStyleId;
+  /** 「区分ごと」のときの、区分（none / overtime / late / drinking / errand / schedule）ごとの見た目 */
+  categoryStyles: Record<string, ConcreteStyleId>;
   /** 定時に LINE で「何時に帰る？」を届ける（作者用） */
   reminder: { enabled: boolean; time: string; days: number[] };
 };
@@ -33,7 +45,8 @@ export function defaultOwnerSettings(): OwnerSettings {
       home: { chip: '家で食べる', text: DINNER_LABELS.home },
       none: { chip: 'いらない（外で食べる）', text: DINNER_LABELS.none }
     },
-    defaultStyle: 'random',
+    defaultStyle: 'auto',
+    categoryStyles: { ...DEFAULT_CATEGORY_STYLES },
     reminder: { enabled: false, time: '17:30', days: [1, 2, 3, 4, 5] }
   };
 }
@@ -72,7 +85,12 @@ export function normalizeOwnerSettings(raw: unknown): OwnerSettings {
       text: clean(cur.text, base.dinner[k].text, 30)
     };
   }
-  base.defaultStyle = normalizeNotifyStyle(String(src.defaultStyle ?? 'random'));
+  base.defaultStyle = normalizeNotifyStyle(String(src.defaultStyle ?? 'auto'));
+  const cs = (src.categoryStyles && typeof src.categoryStyles === 'object' ? src.categoryStyles : {}) as Record<string, unknown>;
+  for (const c of STYLE_CATEGORIES) {
+    const v = String(cs[c.key] ?? '');
+    if (isConcreteStyle(v)) base.categoryStyles[c.key] = v;
+  }
   const rem = (src.reminder && typeof src.reminder === 'object' ? src.reminder : {}) as {
     enabled?: unknown;
     time?: unknown;
@@ -128,4 +146,8 @@ export function situationTitles(settings: OwnerSettings): Record<string, string>
 
 export function notifyStyleChoices(): { id: string; label: string }[] {
   return NOTIFY_STYLES.map((s) => ({ id: s.id, label: s.label }));
+}
+
+export function styleCategories(): { key: string; label: string }[] {
+  return STYLE_CATEGORIES;
 }

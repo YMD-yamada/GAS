@@ -187,7 +187,7 @@ export const SHARE_HTML = `<!DOCTYPE html>
       <p class="bubble">そのまま帰ります
 🕒【到着】19:00すぎ
 🍚【夕飯】家で食べます</p>
-      <p class="caption" style="margin-top:0.85rem">通知の見た目も選べます（ランダムも可）</p>
+      <p class="caption" style="margin-top:0.85rem">通知の見た目も選べます（残業・通常などの区分ごとに変えられます）</p>
       <div class="styles" aria-label="通知スタイルの例">
         <span>ふつう</span>
         <span>カード中央</span>
@@ -197,7 +197,7 @@ export const SHARE_HTML = `<!DOCTYPE html>
         <span>ナイト</span>
         <span>2列</span>
         <span>バッジ</span>
-        <span>ランダム</span>
+        <span>区分ごと</span>
       </div>
     </div>
 
@@ -212,7 +212,7 @@ export const SHARE_HTML = `<!DOCTYPE html>
       <h2>自分の生活に合わせられる？</h2>
       <ul>
         <li><strong>家に着く時間</strong> … 遅め・翌日も含めて自由に増やせます</li>
-        <li><strong>通知の見た目</strong> … ふつう／カード／見出しなど。ランダムもOK</li>
+        <li><strong>通知の見た目</strong> … ふつう／カード／見出しなど。区分ごとの自動切り替えもOK</li>
         <li><strong>題名・夕飯・予定</strong> … 送るたびに画面で選ぶ／書く</li>
       </ul>
       <p style="margin-top:0.55rem">
