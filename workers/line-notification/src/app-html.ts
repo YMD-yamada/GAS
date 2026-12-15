@@ -3,14 +3,42 @@
  * 公式アカウント・API キー・登録なしで使える。送信は LINE の共有（line.me/R/share）、
  * 設定と記録は端末の localStorage だけに置き、サーバーには送らない。オフラインでも開ける（/app-sw.js）。
  */
-export const APP_HTML = `<!DOCTYPE html>
+export type AppPageConfig = {
+  mode: 'app' | 'line';
+  /** LINE 版の API の前置き（自分用は ''、各自のボットは /b/<id>） */
+  api?: string;
+  ownerId?: string;
+  botName?: string;
+  canDelete?: boolean;
+  hasDestination?: boolean;
+};
+
+/**
+ * 専用アプリ（/app）と LINE 版（/ と /b/<id>/）の画面。中身と使い勝手は同じで、送り方だけ違う（2026-12-16 ymd）。
+ * - app: LINE の共有で送る。設定と記録は端末の中
+ * - line: ボットが家族の LINE グループに送る。設定と記録はサーバー（定時の LINE ボタンも同じ項目を使う）
+ */
+export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
+  const line = cfg.mode === 'line';
+  const title = line ? (cfg.botName ? cfg.botName + ' — 帰宅LINE' : '帰宅LINE') : 'おかえり連絡';
+  const manifest = line ? (cfg.api ? cfg.api + '/manifest.json' : '/manifest.json') : '/app.webmanifest';
+  const cfgJson = JSON.stringify({
+    mode: cfg.mode,
+    api: cfg.api || '',
+    ownerId: cfg.ownerId || '',
+    botName: cfg.botName || '',
+    canDelete: !!cfg.canDelete,
+    hasDestination: cfg.hasDestination !== false
+  }).replace(/</g, '\\u003c');
+  const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0f766e" />
-<title>おかえり連絡</title>
-<link rel="manifest" href="/app.webmanifest" />
+<title>${escHtml(title)}</title>
+<link rel="manifest" href="${manifest}" />
 <link rel="icon" href="/app-icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/app-icon.svg" />
 <style>
@@ -68,14 +96,20 @@ export const APP_HTML = `<!DOCTYPE html>
   .install ol { margin:6px 0 0; padding-left:1.3em; font-size:13px; line-height:1.7; }
   .install .x { float:right; border:0; background:none; color:var(--sub); font-size:13px; white-space:nowrap; padding:0 0 4px 8px; }
   .note { font-size:12px; color:var(--sub); line-height:1.6; }
+  .line-only { display:none; }
+  body.line .line-only { display:block; }
+  body.line .app-only { display:none !important; }
+  .cardnote { font-size:12px; color:var(--sub); margin:6px 2px 0; }
+  .catrow { display:grid; grid-template-columns:1fr 1.3fr; gap:8px; align-items:center; margin-bottom:6px; font-size:13px; }
+  .catrow select { padding:8px; border:1px solid var(--line); border-radius:10px; font-size:14px; background:#fff; }
   a { color:var(--main); }
 </style>
 </head>
-<body>
+<body class="${line ? 'line' : ''}">
 <div class="wrap">
   <header>
     <img src="/app-icon.svg" alt="" />
-    <div><h1>おかえり連絡</h1><p>登録なし・無料。記録はこのスマホの中だけ</p></div>
+    <div><h1>${line ? '帰宅LINE' : 'おかえり連絡'}</h1><p>${line ? 'ボットが家族の LINE に自動で送ります' + (cfg.botName ? '（' + escHtml(cfg.botName) + '）' : '') : '登録なし・無料。記録はこのスマホの中だけ'}</p></div>
   </header>
 
   <nav class="tabs" role="tablist">
@@ -107,7 +141,8 @@ export const APP_HTML = `<!DOCTYPE html>
       <p class="label"><span class="num">3</span>夕飯</p>
       <div class="chips" id="dinChips"></div>
     </div>
-    <p class="note">「LINEで送る」を押すと LINE が開きます。送り先（家族のグループなど）を選んで送信してください。2回目からは LINE が前回の送り先を上に出してくれます。</p>
+    <p class="note line-only" id="noDest">まだ送り先が決まっていません。ボットを家族の LINE グループに招待してください。</p>
+    <p class="note app-only">「LINEで送る」を押すと LINE が開きます。送り先（家族のグループなど）を選んで送信してください。2回目からは LINE が前回の送り先を上に出してくれます。</p>
   </section>
 
   <section id="tab-log" class="hide">
@@ -131,7 +166,7 @@ export const APP_HTML = `<!DOCTYPE html>
       <div id="logList"></div>
       <div class="row" style="margin-top:10px">
         <button class="btn btn-sub" id="btnCsv" style="flex:1">CSVで書き出す</button>
-        <button class="btn btn-danger" id="btnClear">記録を全部消す</button>
+        <button class="btn btn-danger app-only" id="btnClear">記録を全部消す</button>
       </div>
       <p class="hint">記録は「LINEで送る」などを押した時点で、このスマホの中に残ります。サーバーには送りません。</p>
     </div>
@@ -158,7 +193,8 @@ export const APP_HTML = `<!DOCTYPE html>
     </div>
     <div class="card" id="remCard">
       <p class="label">毎日のお知らせ</p>
-      <p class="hint" style="margin:0 0 8px">決めた時刻に、このスマホへ「そろそろ帰る連絡を」と通知が届きます。押すとこの画面が開きます。</p>
+      <p class="hint app-only" style="margin:0 0 8px">決めた時刻に、このスマホへ「そろそろ帰る連絡を」と通知が届きます。押すとこの画面が開きます。</p>
+      <p class="hint line-only" style="margin:0 0 8px">決めた時刻に、ボットが LINE で「何時に帰る？」とボタン付きで聞いてきます。時間と夕飯のボタンを押すだけで、家族に送られます（ボタンはこの画面の項目と同じ）。いつでも LINE で「帰る」と送っても出ます。</p>
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <input type="time" id="remTime" value="17:30" style="width:130px" />
         <div class="chips" id="remDays"></div>
@@ -169,7 +205,7 @@ export const APP_HTML = `<!DOCTYPE html>
       </div>
       <p class="hint" id="remState"></p>
       <p class="hint">時刻を過ぎてもまだ連絡していない日は、アプリのアイコンに印（バッジ）が付きます（ホーム画面・デスクトップに置いたとき）。</p>
-      <p class="hint">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</p>
+      <p class="hint app-only">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</p>
     </div>
     <div class="card">
       <p class="label">最後に付ける一言（なくてもOK）</p>
@@ -177,7 +213,18 @@ export const APP_HTML = `<!DOCTYPE html>
     </div>
     <button class="btn btn-main" id="btnSaveSet">保存する</button>
     <p class="hint" style="text-align:center"><button class="btn btn-sub" id="btnResetSet" style="margin-top:8px">最初の状態に戻す</button></p>
-    <div class="card">
+    <div class="card line-only">
+      <p class="label">カードの見た目（区分ごと）</p>
+      <p class="hint" style="margin:0 0 8px">家族に届くカードの色や形を、区分ごとに決めます。区分は状況ボタンの名前（残業・遅れ・飲み会・寄り道・予定あり）で決まり、「そのまま帰る」のときは時間ボタンのメモ（定時／残業）か、一番上の時間かどうかで決まります。</p>
+      <div id="catList"></div>
+    </div>
+    <div class="card note line-only">
+      <b>LINE 版について</b><br />
+      設定と記録はサーバーに置き、パスキーでログインした人だけが見られます。LINE で「グラフ」と送ると、記録のグラフが返ってきます。<br />
+      <a href="/logout?o=${encodeURIComponent(cfg.ownerId || '__personal__')}">この端末からログアウト</a> · <a href="${cfg.api || ''}/old">前の画面</a> · <a href="/privacy">プライバシー</a>
+      <div id="dangerBox" class="${cfg.canDelete ? '' : 'hide'}" style="margin-top:10px"><button class="btn btn-danger" id="btnDeleteBot" type="button">このボットの登録を消す</button><br />鍵・設定・記録・パスキーをすべて消します。元に戻せません。</div>
+    </div>
+    <div class="card app-only">
       <p class="label">LINE のボットから自動で送りたいとき（上級・約20分）</p>
       <p class="hint" style="margin:0">このアプリのままで十分使えます。さらに次のようにしたい人だけ、自分の LINE 公式アカウント（無料）をつなぎます。</p>
       <ol class="note" style="padding-left:1.3em;margin:6px 0">
@@ -188,7 +235,7 @@ export const APP_HTML = `<!DOCTYPE html>
       <p class="hint" style="margin:0 0 8px">手順は画面に1つずつ出ます：公式アカウントを作る → 鍵を2つ貼る → ボットに合言葉を送る → 家族グループに招待。無料プランは月200通までです（グループに送ると人数分を数えます）。</p>
       <a class="btn btn-sub" href="/start" style="display:block;text-align:center;text-decoration:none">LINE のボットでつかう手順を見る</a>
     </div>
-    <div class="card note">
+    <div class="card note app-only">
       <b>このアプリについて</b><br />
       登録・ログインはいりません。設定と記録はこのスマホのブラウザの中だけに保存され、作者を含めて誰にも送られません（「毎日のお知らせ」をオンにしたときだけ、通知の宛先と時刻をサーバーに置きます）。ネットがなくても開けます（送るときは LINE を使います）。<br />
       <a href="/privacy">プライバシーと利用規約</a>
@@ -199,9 +246,10 @@ export const APP_HTML = `<!DOCTYPE html>
 <div class="dock" id="dock">
   <div class="dock-in">
     <div class="bubble" id="preview"></div>
+    <p class="cardnote line-only" id="cardNote"></p>
     <div class="row">
       <button class="btn btn-line" id="btnLine">LINEで送る</button>
-      <button class="btn btn-sub" id="btnShare">ほか</button>
+      <button class="btn btn-sub app-only" id="btnShare">ほか</button>
       <button class="btn btn-sub" id="btnCopy">コピー</button>
     </div>
   </div>
@@ -215,11 +263,15 @@ export const APP_HTML = `<!DOCTYPE html>
 </div>
 <div class="toast" id="toast"></div>
 
+<script>window.OKAERI_CFG = ${cfgJson};</script>
 <script>
 (function () {
   var NL = String.fromCharCode(10);
-  var KEY_SET = 'okaeri_app_settings_v1';
-  var KEY_LOG = 'okaeri_app_log_v1';
+  var CFG = window.OKAERI_CFG || { mode: 'app' };
+  var LINE = CFG.mode === 'line';
+  var API = CFG.api || '';
+  var KEY_SET = LINE ? 'okaeri_line_settings_' + (CFG.ownerId || '') : 'okaeri_app_settings_v1';
+  var KEY_LOG = LINE ? 'okaeri_line_log_cache_' + (CFG.ownerId || '') : 'okaeri_app_log_v1';
   var DEFAULTS = {
     arrivals: [
       { memo: '定時', text: '19:00前' },
@@ -305,6 +357,7 @@ export const APP_HTML = `<!DOCTYPE html>
     var s = settings.situations[state.sit];
     $('planBox').classList.toggle('hide', !(s && s.plan));
     $('preview').textContent = messageText();
+    if (LINE) updateCardNote();
   }
   $('planText').addEventListener('input', function () { $('preview').textContent = messageText(); });
 
@@ -312,7 +365,7 @@ export const APP_HTML = `<!DOCTYPE html>
     var s = settings.situations[state.sit] || {};
     var a = settings.arrivals[state.arr] || {};
     var d = settings.dinners[state.din] || {};
-    logs.unshift({ at: new Date().toISOString(), via: via, situation: s.chip || '', arrival: a.text || '', dinner: d.chip || '', home: !!d.home, text: messageText() });
+    logs.unshift({ at: new Date().toISOString(), via: via, situation: s.chip || '', arrival: a.text || '', dinner: LINE ? (d.text || '') : (d.chip || ''), home: !!d.home, text: messageText() });
     if (logs.length > 2000) logs.length = 2000;
     save(KEY_LOG, logs);
     updateBadge();
@@ -344,6 +397,22 @@ export const APP_HTML = `<!DOCTYPE html>
 
   $('btnLine').onclick = function () {
     var text = messageText();
+    if (LINE) {
+      var s0 = settings.situations[state.sit] || {};
+      var plan = ($('planText').value || '').trim();
+      if (s0.plan && !plan) { toast('予定の内容を入れてください'); return; }
+      var btn = $('btnLine'); btn.disabled = true; btn.textContent = '送っています…';
+      fetch(API + '/api/send-app', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sit: state.sit, arr: state.arr, din: state.din, plan: plan }) })
+        .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+        .then(function (o) {
+          btn.disabled = false; btn.textContent = 'LINEに送る（自動）';
+          if (o.r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return; }
+          if (!o.j.ok) { toast(o.j.error || '送れませんでした'); return; }
+          record('LINE（自動）'); toast('家族の LINE に送りました'); $('planText').value = ''; renderSend();
+        })
+        .catch(function () { btn.disabled = false; btn.textContent = 'LINEに送る（自動）'; toast('通信できませんでした。電波のよい所でもう一度押してください'); });
+      return;
+    }
     record('LINE');
     location.href = 'https://line.me/R/share?text=' + encodeURIComponent(text);
   };
@@ -518,16 +587,18 @@ export const APP_HTML = `<!DOCTYPE html>
     draft.dinners = draft.dinners.filter(function (a) { return String(a.chip).trim() && String(a.text).trim(); });
     if (!draft.arrivals.length || !draft.situations.length || !draft.dinners.length) { toast('空の欄があります'); return; }
     draft.sign = ($('setSign').value || '').trim();
-    settings = clone(draft); save(KEY_SET, settings); renderSet(); renderSend(); toast('保存しました');
+    settings = clone(draft); save(KEY_SET, settings); renderSet(); renderSend();
+    if (LINE) { putApp({ settings: settings }, '保存しました（LINE のボタンにも反映）'); } else { toast('保存しました'); }
     return true;
   };
   $('btnResetSet').onclick = function () {
     if (!window.confirm('設定を最初の状態に戻します。よろしいですか？（記録は消えません）')) return;
-    settings = clone(DEFAULTS); save(KEY_SET, settings); draft = clone(settings); renderSet(); renderSend(); toast('最初の状態に戻しました');
+    settings = clone(DEFAULTS); save(KEY_SET, settings); draft = clone(settings); renderSet(); renderSend();
+    if (LINE) putApp({ settings: settings }, '最初の状態に戻しました'); else toast('最初の状態に戻しました');
   };
 
   // ---------- 毎日のお知らせ ----------
-  var KEY_REM = 'okaeri_app_reminder_v1';
+  var KEY_REM = LINE ? 'okaeri_line_reminder_' + (CFG.ownerId || '') : 'okaeri_app_reminder_v1';
   var rem = load(KEY_REM, { on: false, time: '17:30', days: [1, 2, 3, 4, 5] });
   function renderRem() {
     $('remTime').value = rem.time;
@@ -544,7 +615,7 @@ export const APP_HTML = `<!DOCTYPE html>
     $('btnRemOn').textContent = rem.on ? '時刻・曜日を保存' : 'お知らせをオンにする';
     $('btnRemOff').classList.toggle('hide', !rem.on);
     if (typeof updateBadge === 'function') updateBadge();
-    $('remState').textContent = rem.on ? '✅ ' + rem.time + ' に、選んだ曜日にお知らせします' : '';
+    $('remState').textContent = rem.on ? (LINE ? '✅ ' + rem.time + ' に、選んだ曜日に LINE で聞きます' : '✅ ' + rem.time + ' に、選んだ曜日にお知らせします') : '';
   }
   function keyToBytes(s) {
     var b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
@@ -557,6 +628,11 @@ export const APP_HTML = `<!DOCTYPE html>
   $('btnRemOn').onclick = function () {
     rem.time = $('remTime').value || '17:30';
     if (!rem.days.length) { toast('曜日を1つ以上選んでください'); return; }
+    if (LINE) {
+      putApp({ reminder: { enabled: true, time: rem.time, days: rem.days } }, 'オンにしました。' + rem.time + ' に LINE で聞きます')
+        .then(function (ok) { if (ok) { rem.on = true; save(KEY_REM, rem); renderRem(); } });
+      return;
+    }
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) {
       toast('この開き方ではお知らせが使えません。ホーム画面に追加したアプリから開いてください'); return;
     }
@@ -576,6 +652,11 @@ export const APP_HTML = `<!DOCTYPE html>
       .catch(function (e) { toast(String((e && e.message) || e)); });
   };
   $('btnRemOff').onclick = function () {
+    if (LINE) {
+      putApp({ reminder: { enabled: false, time: rem.time, days: rem.days } }, 'オフにしました')
+        .then(function (ok) { if (ok) { rem.on = false; save(KEY_REM, rem); renderRem(); } });
+      return;
+    }
     navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); })
       .then(function (sub) {
         if (!sub) return;
@@ -584,6 +665,92 @@ export const APP_HTML = `<!DOCTYPE html>
       .then(function () { rem.on = false; save(KEY_REM, rem); renderRem(); toast('お知らせをオフにしました'); })
       .catch(function (e) { toast(String((e && e.message) || e)); });
   };
+
+  // ---------- LINE 版（設定と記録はサーバー） ----------
+  var CAT_LABEL = { none: '通常', overtime: '残業', late: '遅れ', drinking: '飲み会', errand: '寄り道', schedule: '予定あり' };
+  var DEFAULT_CAT_STYLE = { none: 'flexHeader', overtime: 'flexNight', late: 'flexBadge', drinking: 'flexSoft', errand: 'flexList', schedule: 'flexSplit' };
+  var line = { styles: [], categories: [], catStyles: {}, defaultStyle: 'auto' };
+  function lineCategory() {
+    // サーバーの appCategory と同じ決め方
+    var si = settings.situations[state.sit] || {};
+    if (si.plan) return 'schedule';
+    var t = (si.chip || '') + ' ' + (si.text || '');
+    if (t.indexOf('残業') >= 0) return 'overtime';
+    if (t.indexOf('遅') >= 0) return 'late';
+    if (t.indexOf('飲') >= 0) return 'drinking';
+    if (t.indexOf('寄') >= 0) return 'errand';
+    var memo = (settings.arrivals[state.arr] || {}).memo || '';
+    if (memo.indexOf('定時') >= 0) return 'none';
+    if (memo.indexOf('残業') >= 0) return 'overtime';
+    return state.arr > 0 ? 'overtime' : 'none';
+  }
+  function styleLabel(id) {
+    for (var i = 0; i < line.styles.length; i++) if (line.styles[i].id === id) return line.styles[i].label;
+    return id;
+  }
+  function updateCardNote() {
+    var c = lineCategory();
+    var st = line.defaultStyle === 'auto' ? (line.catStyles[c] || DEFAULT_CAT_STYLE[c]) : line.defaultStyle;
+    $('cardNote').textContent = '家族に届くカード：' + (CAT_LABEL[c] || '') + '（' + styleLabel(st) + '）';
+  }
+  function renderCats() {
+    var opts = line.styles.filter(function (st) { return st.id !== 'auto'; });
+    $('catList').innerHTML = line.categories.map(function (c) {
+      var cur = line.catStyles[c.key] || DEFAULT_CAT_STYLE[c.key];
+      return '<div class="catrow"><span>' + esc(c.label) + '</span><select data-cat="' + c.key + '">' +
+        opts.map(function (st) { return '<option value="' + st.id + '"' + (st.id === cur ? ' selected' : '') + '>' + esc(st.label) + '</option>'; }).join('') +
+        '</select></div>';
+    }).join('');
+    Array.prototype.forEach.call($('catList').querySelectorAll('[data-cat]'), function (sel) {
+      sel.onchange = function () {
+        var patch = {}; patch[sel.getAttribute('data-cat')] = sel.value;
+        line.catStyles[sel.getAttribute('data-cat')] = sel.value;
+        putApp({ categoryStyles: patch, defaultStyle: 'auto' }, 'カードの見た目を変えました');
+        line.defaultStyle = 'auto'; updateCardNote();
+      };
+    });
+  }
+  function putApp(body, okMsg) {
+    return fetch(API + '/api/personal/app', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { r: r, j: j }; }); })
+      .then(function (o) {
+        if (o.r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return false; }
+        if (!o.j.ok) { toast(o.j.error || '保存できませんでした'); return false; }
+        if (o.j.settings && body.settings) { settings = o.j.settings; save(KEY_SET, settings); renderSend(); }
+        if (okMsg) toast(okMsg);
+        return true;
+      })
+      .catch(function () { toast('保存できませんでした（通信できません）。電波のよい所でもう一度保存してください'); return false; });
+  }
+  function lineInit() {
+    $('btnLine').textContent = 'LINEに送る（自動）';
+    if (CFG.hasDestination) $('noDest').classList.add('hide');
+    fetch(API + '/api/personal/app', { credentials: 'same-origin' })
+      .then(function (r) { if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); throw new Error('login'); } return r.json(); })
+      .then(function (j) {
+        if (!j.ok) return;
+        settings = j.settings; save(KEY_SET, settings);
+        line.styles = j.styles || []; line.categories = j.categories || [];
+        line.catStyles = j.categoryStyles || {}; line.defaultStyle = j.defaultStyle || 'auto';
+        var r0 = j.reminder || {};
+        rem = { on: !!r0.enabled, time: r0.time || '17:30', days: r0.days || [1, 2, 3, 4, 5] }; save(KEY_REM, rem);
+        state.arr = guessArrival(); renderSend(); renderCats(); renderRem();
+        if (!$('tab-set').classList.contains('hide')) { draft = clone(settings); renderSet(); }
+      })
+      .catch(function () {});
+    fetch(API + '/api/personal/logs?days=120', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.ok) { logs = j.logs || []; save(KEY_LOG, logs); updateBadge(); if (!$('tab-log').classList.contains('hide')) renderLog(); } })
+      .catch(function () {});
+    var del = $('btnDeleteBot');
+    if (del) del.onclick = function () {
+      if (!window.confirm('このボットの登録と記録をすべて消します。元に戻せません。よろしいですか？')) return;
+      fetch(API + '/api/delete', { method: 'POST', credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.error || '消せませんでした'); location.href = '/start'; })
+        .catch(function (e) { toast(String((e && e.message) || e)); });
+    };
+  }
 
   // ---------- タブ ----------
   Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
@@ -645,12 +812,17 @@ export const APP_HTML = `<!DOCTYPE html>
 
   state.arr = guessArrival();
   renderSend();
-  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/app-sw.js').catch(function () {}); }
+  if (!LINE && 'serviceWorker' in navigator) { navigator.serviceWorker.register('/app-sw.js').catch(function () {}); }
+  if (LINE) lineInit();
+  try { if (new URLSearchParams(location.search).get('tab') === 'set') document.querySelector('[data-tab="set"]').click(); } catch (e) {}
 })();
 </script>
 </body>
 </html>
 `;
+}
+
+export const APP_HTML = buildAppHtml();
 
 export const APP_SW_JS = `const CACHE = 'okaeri-app-v3';
 const FILES = ['/app', '/app.webmanifest', '/app-icon.svg'];
