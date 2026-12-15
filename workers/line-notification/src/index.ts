@@ -19,7 +19,7 @@ import {
 import { ABOUT_HTML } from './about-html';
 import { PRIVACY_HTML } from './privacy-html';
 import { SHARE_HTML } from './share-html';
-import { APP_HTML, APP_ICON_SVG, APP_MANIFEST, APP_SW_JS } from './app-html';
+import { APP_HTML, APP_ICON_SVG, APP_MANIFEST, APP_SW_JS, buildAppHtml } from './app-html';
 import { buildSendPageHtml, DEMO_HTML, PAGE_HTML } from './page-html';
 import {
   createHostedInstance,
@@ -78,8 +78,16 @@ import {
   unlockBot,
   type BotRow
 } from './bots';
-import { buildSettingsHtml } from './settings-html';
 import { START_HTML } from './start-html';
+import {
+  appCategory,
+  appFromLegacy,
+  buildAppText,
+  getAppSettings,
+  normalizeAppSettings,
+  saveAppSettings,
+  type AppSettings
+} from './app-settings';
 import {
   getOwnerSettings,
   notifyStyleChoices,
@@ -335,9 +343,10 @@ export default {
     // ---- 作者用の画面と API はログインが必要 ----
     {
       const p = url.pathname;
-      const ownerPage = request.method === 'GET' && (p === '/' || p === '/settings');
+      const ownerPage = request.method === 'GET' && (p === '/' || p === '/settings' || p === '/old');
       const ownerApi =
         p.startsWith('/api/personal/') ||
+        p === '/api/send-app' ||
         ((p === '/api/send' || p === '/api/patterns') && !request.headers.get('authorization'));
       if (ownerPage || ownerApi) {
         const blocked = await requireOwner(request, env, url, ownerPage ? 'page' : 'api');
@@ -346,7 +355,15 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/') {
+      // LINE 版も専用アプリと同じ画面（送り方だけ違う）
+      return htmlResponse(buildAppHtml({ mode: 'line', api: '', ownerId: PERSONAL_OWNER_ID }));
+    }
+    if (request.method === 'GET' && url.pathname === '/old') {
       return htmlResponse(PAGE_HTML);
+    }
+    if (url.pathname === '/api/personal/app' || url.pathname === '/api/personal/logs' || url.pathname === '/api/send-app') {
+      const r = await handleAppApi(request, env, PERSONAL_OWNER_ID, url.pathname, async () => personalCtx(env));
+      if (r) return r;
     }
     if (request.method === 'GET' && (url.pathname === '/app' || url.pathname === '/app/')) {
       return htmlResponse(APP_HTML);
@@ -395,7 +412,7 @@ export default {
       }
     }
     if (request.method === 'GET' && url.pathname === '/settings') {
-      return htmlResponse(buildSettingsHtml(''));
+      return new Response(null, { status: 302, headers: { Location: '/?tab=set' } });
     }
     if (request.method === 'GET' && url.pathname === '/privacy') {
       return htmlResponse(PRIVACY_HTML);
@@ -560,18 +577,18 @@ async function sendOwnerReminder(env: Env, ctx: OwnerCtx, now = new Date()): Pro
   const ownerLineId = await ctx.getOwnerLine();
   if (!ownerLineId) return;
   await kvSet(env.DB, lastKey, j.date);
-  const patterns = await getPersonalPatterns(env.DB, ctx.ownerId);
-  await linePush(ownerLineId, [arrivalQuestion(patterns, 'おつかれさまです。今日は何時ごろ帰りますか？')], token);
+  const app = await loadAppSettings(env, ctx.ownerId);
+  await linePush(ownerLineId, [arrivalQuestion(app, 'おつかれさまです。今日は何時ごろ帰りますか？')], token);
 }
 
-function arrivalQuestion(patterns: { label: string; arrival: string }[], text: string): unknown {
-  const items = patterns.slice(0, 12).map((p, i) => ({
+function arrivalQuestion(app: AppSettings, text: string): unknown {
+  const items = app.arrivals.slice(0, 12).map((p, i) => ({
     type: 'action',
     action: {
       type: 'postback',
-      label: p.arrival.slice(0, 20),
+      label: p.text.slice(0, 20),
       data: 'kitaku|a|' + i,
-      displayText: p.arrival + 'に帰る'
+      displayText: p.text + 'に帰る'
     }
   }));
   items.push({
@@ -637,9 +654,9 @@ async function handleOwnerCommand(event: unknown, ctx: OwnerCtx, env: Env): Prom
     return true;
   }
 
-  const patterns = await getPersonalPatterns(env.DB, ctx.ownerId);
+  const app = await loadAppSettings(env, ctx.ownerId);
   if (isGoHome) {
-    await reply([arrivalQuestion(patterns, '何時ごろ帰りますか？')]);
+    await reply([arrivalQuestion(app, '何時ごろ帰りますか？')]);
     return true;
   }
   const parts = data.split('|');
@@ -647,10 +664,9 @@ async function handleOwnerCommand(event: unknown, ctx: OwnerCtx, env: Env): Prom
     await reply([{ type: 'text', text: '了解です。今日は送りません。送るときは「帰る」と送ってください。' }]);
     return true;
   }
-  const custom = await getOwnerSettings(env.DB, ctx.ownerId);
   if (parts[1] === 'a') {
     const i = Number(parts[2]);
-    const p = patterns[i];
+    const p = app.arrivals[i];
     if (!p) {
       await reply([{ type: 'text', text: '時間の候補が変わりました。もう一度「帰る」と送ってください。' }]);
       return true;
@@ -658,15 +674,15 @@ async function handleOwnerCommand(event: unknown, ctx: OwnerCtx, env: Env): Prom
     await reply([
       {
         type: 'text',
-        text: '🕒 ' + p.arrival + '。夕飯はどうしますか？',
+        text: '🕒 ' + p.text + '。夕飯はどうしますか？',
         quickReply: {
-          items: (['home', 'none'] as const).map((k) => ({
+          items: app.dinners.slice(0, 12).map((d, k) => ({
             type: 'action',
             action: {
               type: 'postback',
-              label: custom.dinner[k].chip.slice(0, 20),
+              label: d.chip.slice(0, 20),
               data: 'kitaku|d|' + i + '|' + k,
-              displayText: custom.dinner[k].chip
+              displayText: d.chip
             }
           }))
         }
@@ -675,15 +691,14 @@ async function handleOwnerCommand(event: unknown, ctx: OwnerCtx, env: Env): Prom
     return true;
   }
   if (parts[1] === 'd') {
-    const result = await sendPersonalMessage(env, ctx, {
-      patternIndex: Number(parts[2]),
-      dinnerKey: parts[3] === 'home' ? 'home' : 'none',
-      situationKey: 'none',
-      hasSchedule: false,
-      scheduleTime: '',
-      scheduleDetail: '',
-      notifyStyle: custom.defaultStyle
-    });
+    // 古いボタン（home / none）にも対応する
+    let din = Number(parts[3]);
+    if (parts[3] === 'home' || parts[3] === 'none') {
+      const want = parts[3] === 'home';
+      din = Math.max(0, app.dinners.findIndex((d) => d.home === want));
+    }
+    const sit = Math.max(0, app.situations.findIndex((x) => !x.plan));
+    const result = await sendAppMessage(env, ctx, { sit, arr: Number(parts[2]), din, plan: '' });
     await reply([
       {
         type: 'text',
@@ -767,6 +782,147 @@ async function sendPersonalMessage(
     scheduleDetail: input.scheduleDetail,
     sentText: text + '\n[style:' + styleUsed + ']',
     messageMode
+  };
+  if (lineRes.ok) {
+    await appendLog(env, { status: 'SUCCESS', ...logBase, errorMessage: '' });
+    return { ok: true, text, styleUsed };
+  }
+  const errMsg = `LINE API エラー (${lineRes.status}): ${lineRes.body}`;
+  await appendLog(env, { status: 'FAILED', ...logBase, errorMessage: errMsg });
+  return { ok: false, error: errMsg, status: 502 };
+}
+
+// ================= 専用アプリと同じ画面の LINE 版 =================
+
+async function loadAppSettings(env: Env, ownerId: string): Promise<AppSettings> {
+  return getAppSettings(env.DB, ownerId, async () =>
+    appFromLegacy(await getPersonalPatterns(env.DB, ownerId), await getOwnerSettings(env.DB, ownerId))
+  );
+}
+
+/** LINE 版（自分用・各自のボット）の画面が使う API。持ち主の確認は呼ぶ側で済ませる */
+async function handleAppApi(
+  request: Request,
+  env: Env,
+  ownerId: string,
+  path: string,
+  getCtx: () => Promise<OwnerCtx | null>
+): Promise<Response | null> {
+  if (path === '/api/personal/app' && request.method === 'GET') {
+    const custom = await getOwnerSettings(env.DB, ownerId);
+    return jsonResponse({
+      ok: true,
+      settings: await loadAppSettings(env, ownerId),
+      reminder: custom.reminder,
+      defaultStyle: custom.defaultStyle,
+      categoryStyles: custom.categoryStyles,
+      styles: notifyStyleChoices(),
+      categories: styleCategories()
+    });
+  }
+  if (path === '/api/personal/app' && request.method === 'PUT') {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+    }
+    let settings: AppSettings | undefined;
+    if (body.settings) {
+      settings = normalizeAppSettings(body.settings);
+      await saveAppSettings(env.DB, ownerId, settings);
+    }
+    if (body.reminder || body.categoryStyles || body.defaultStyle) {
+      const custom = await getOwnerSettings(env.DB, ownerId);
+      await saveOwnerSettings(env.DB, ownerId, {
+        ...custom,
+        ...(body.reminder ? { reminder: body.reminder } : {}),
+        ...(body.categoryStyles ? { categoryStyles: { ...custom.categoryStyles, ...(body.categoryStyles as object) } } : {}),
+        ...(body.defaultStyle ? { defaultStyle: body.defaultStyle } : {})
+      });
+    }
+    return jsonResponse({ ok: true, settings: settings ?? (await loadAppSettings(env, ownerId)) });
+  }
+  if (path === '/api/personal/logs' && request.method === 'GET') {
+    const days = Math.max(1, Math.min(400, Number(new URL(request.url).searchParams.get('days') || '120') || 120));
+    const rows = await getLogsSinceDays(env, days, ownerId);
+    return jsonResponse({
+      ok: true,
+      logs: rows
+        .filter((r) => r.status === 'SUCCESS')
+        .map((r) => ({
+          at: r.created_at,
+          via: 'LINE（自動）',
+          situation: String(r.sent_text || '').split('\n')[0] || '',
+          arrival: r.arrival || '',
+          dinner: r.dinner_label || '',
+          home: r.dinner_key === 'home',
+          text: String(r.sent_text || '').replace(/\n\[style:[^\]]*\]$/, '')
+        }))
+    });
+  }
+  if (path === '/api/send-app' && request.method === 'POST') {
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, error: 'JSON が不正です。' }, 400);
+    }
+    const ctx = await getCtx();
+    if (!ctx) return jsonResponse({ ok: false, error: 'いまは送れません（管理者の設定待ち）。' }, 503);
+    const r = await sendAppMessage(env, ctx, {
+      sit: Number(body.sit),
+      arr: Number(body.arr),
+      din: Number(body.din),
+      plan: String(body.plan ?? '')
+    });
+    if (r.ok) return jsonResponse({ ok: true, text: r.text, notifyStyle: r.styleUsed });
+    return jsonResponse({ ok: false, error: r.error }, r.status);
+  }
+  return null;
+}
+
+/** LINE 版の送信（画面からも、定時の LINE ボタンからも） */
+async function sendAppMessage(
+  env: Env,
+  ctx: OwnerCtx,
+  input: { sit: number; arr: number; din: number; plan: string }
+): Promise<{ ok: true; text: string; styleUsed: string } | { ok: false; error: string; status: number }> {
+  if (!ctx.token) return { ok: false, error: 'LINE のトークンが未設定です。', status: 500 };
+  if (!ctx.toId) {
+    return { ok: false, error: '送り先がまだ決まっていません。ボットを家族の LINE グループに招待してください。', status: 400 };
+  }
+  const s = await loadAppSettings(env, ctx.ownerId);
+  const ok = (n: number, len: number) => Number.isInteger(n) && n >= 0 && n < len;
+  if (!ok(input.sit, s.situations.length) || !ok(input.arr, s.arrivals.length) || !ok(input.din, s.dinners.length)) {
+    return { ok: false, error: 'ボタンの内容が変わりました。画面を開き直してください。', status: 400 };
+  }
+  const si = s.situations[input.sit]!;
+  const ar = s.arrivals[input.arr]!;
+  const di = s.dinners[input.din]!;
+  if (si.plan && !input.plan.trim()) return { ok: false, error: '予定の内容を入れてください。', status: 400 };
+  const custom = await getOwnerSettings(env.DB, ctx.ownerId);
+  const text = buildAppText(s, input.sit, input.arr, input.din, input.plan);
+  const { messages, styleUsed } = buildLineMessages(
+    text,
+    custom.defaultStyle,
+    appCategory(s, input.sit, input.arr),
+    custom.categoryStyles
+  );
+  const lineRes = await linePush(ctx.toId, messages, ctx.token);
+  const logBase = {
+    ownerId: ctx.ownerId,
+    toId: ctx.toId,
+    patternId: 'app:' + input.arr,
+    patternLabel: ar.memo,
+    arrival: ar.text,
+    dinnerKey: di.home ? 'home' : 'none',
+    dinnerLabel: di.text,
+    hasSchedule: !!si.plan,
+    scheduleTime: '',
+    scheduleDetail: si.plan ? input.plan.trim().slice(0, 40) : '',
+    sentText: text + '\n[style:' + styleUsed + ']',
+    messageMode: resolveMessageMode(!!si.plan)
   };
   if (lineRes.ok) {
     await appendLog(env, { status: 'SUCCESS', ...logBase, errorMessage: '' });
@@ -895,16 +1051,39 @@ async function handleBotRoutes(request: Request, env: Env, url: URL, id: string,
   const row = await getBot(env.DB, id);
   if (!row) return new Response('Not Found', { status: 404 });
   const ownerId = botOwnerId(id);
-  const isPage = request.method === 'GET' && (rest === '/' || rest === '/settings');
+  if (request.method === 'GET' && rest === '/manifest.json') {
+    return jsonResponse({
+      id: '/b/' + id + '/',
+      name: (row.bot_name || '帰宅LINE').slice(0, 30) + '（帰宅LINE）',
+      short_name: '帰宅LINE',
+      start_url: '/b/' + id + '/',
+      scope: '/b/' + id + '/',
+      display: 'standalone',
+      background_color: '#f1f5f4',
+      theme_color: '#0f766e',
+      lang: 'ja',
+      icons: [{ src: '/app-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
+    });
+  }
+  const isPage = request.method === 'GET' && (rest === '/' || rest === '/settings' || rest === '/old');
   const blocked = await requireOwner(request, env, url, isPage ? 'page' : 'api', ownerId);
   if (blocked) return blocked;
   const base = '/b/' + id;
 
   if (isPage && rest === '/') {
-    return htmlResponse(buildSendPageHtml({ apiBase: base, botName: row.bot_name || '' }));
+    return htmlResponse(
+      buildAppHtml({ mode: 'line', api: base, ownerId, botName: row.bot_name || '', canDelete: true, hasDestination: !!row.to_id })
+    );
   }
   if (isPage && rest === '/settings') {
-    return htmlResponse(buildSettingsHtml(base, { botName: row.bot_name || '', hasDestination: !!row.to_id, ownerId }));
+    return new Response(null, { status: 302, headers: { Location: base + '/?tab=set' } });
+  }
+  if (request.method === 'GET' && rest === '/old') {
+    return htmlResponse(buildSendPageHtml({ apiBase: base, botName: row.bot_name || '' }));
+  }
+  {
+    const r = await handleAppApi(request, env, ownerId, rest, () => botCtx(env, row));
+    if (r) return r;
   }
   if (request.method === 'GET' && rest === '/api/patterns') return handleGetOwnerPatterns(env, ownerId, base + '/settings');
   if (request.method === 'GET' && rest === '/api/personal/patterns') return handleGetPersonalPatterns(env, ownerId);
@@ -1597,14 +1776,20 @@ async function linePush(
   messages: unknown[],
   token: string
 ): Promise<{ ok: boolean; status: number; body: string }> {
-  const res = await fetch('https://api.line.me/v2/bot/message/push', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + token,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ to, messages })
-  });
+  let res: Response;
+  try {
+    res = await fetch('https://api.line.me/v2/bot/message/push', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ to, messages })
+    });
+  } catch (err) {
+    // 通信できないときも画面に理由を返す（500 で落とさない）
+    return { ok: false, status: 0, body: err instanceof Error ? err.message : String(err) };
+  }
   const body = await res.text();
   return { ok: res.ok, status: res.status, body };
 }

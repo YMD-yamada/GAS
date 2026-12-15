@@ -15,13 +15,13 @@
 
 ## 構成
 - `workers/line-notification/src/index.ts` 道筋（ルート）・送信・Webhook・ログ
-- `src/app-html.ts` 第三者向け専用アプリ（/app, /app-sw.js, /app.webmanifest）
+- `src/app-html.ts` 専用アプリと LINE 版の共通画面 `buildAppHtml({mode})`（/app は mode 'app'、/ と /b/<id>/ は mode 'line'。2026-12-16 ymd「使い勝手は同じで通知方法だけ違う」）。`src/app-settings.ts` 項目の形・送る文・カードの区分（LINE 版はサーバーに保存、定時の LINE ボタンも同じ項目）
 - `src/owner-settings.ts` 題名・夕飯・既定の見た目のカスタム（表 owner_settings）
 - `src/passkey.ts`・`src/login-html.ts` パスキー（@simplewebauthn/server）。`src/webpush.ts` /app のお知らせ。`src/kv.ts` 小さな設定値
 - 0006 の表は実行時にも `ensureSchema` で作る（Actions のマイグレーション手順は出力なしで失敗することがある）
 - `src/bots.ts`（利用者のボットの暗号化保存・持ち主・削除）、`src/start-html.ts`（/start の手順画面）
 - `src/log-chart.ts` LINE で「グラフ」と送ったときの棒グラフ（Flex）
-- `src/page-html.ts` 作者用送信画面、`src/settings-html.ts` 作者用設定
+- `src/page-html.ts` 前の作者用送信画面（/old と /demo・/m/ で使用）、`src/settings-html.ts` 前の設定画面（今は未使用）
 - リポジトリ直下の `src/Code.gs`（GAS 版）は旧版
 
 ## 進め方
