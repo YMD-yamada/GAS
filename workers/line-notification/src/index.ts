@@ -12,6 +12,7 @@ import {
   normalizeDinnerKey,
   normalizeNotifyStyle,
   buildLineMessages,
+  categoryFor,
   resolveMessageMode,
   type MessageMode
 } from './message-builder';
@@ -744,7 +745,12 @@ async function sendPersonalMessage(
   const { messages, styleUsed } = buildLineMessages(
     text,
     normalizeNotifyStyle(input.notifyStyle),
-    input.hasSchedule ? 'schedule' : input.situationKey,
+    categoryFor({
+      situationKey: input.situationKey,
+      hasSchedule: input.hasSchedule,
+      patternIndex: input.patternIndex,
+      patternLabel: pattern.label
+    }),
     custom.categoryStyles
   );
   const lineRes = await linePush(toId, messages, token);
@@ -2095,7 +2101,8 @@ function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, 
 }
 
 function htmlResponse(html: string): Response {
-  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  // ホーム画面に置いたアプリでも、毎回新しい画面を取りに来るように（古い画面が残って直っていないように見えないように）
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
 }
 
 async function verifyLineSignature(body: string, signature: string | null, secret: string): Promise<boolean> {

@@ -181,6 +181,20 @@ export const DEFAULT_CATEGORY_STYLES: Record<string, ConcreteStyleId> = {
   schedule: 'flexSplit' // 2列＝予定と時刻
 };
 
+/**
+ * 送る内容から区分を決める。状況ボタン（残業しそう等）や予定ありを選んだときはそれ。
+ * 「そのまま帰る」のときは、時間ボタンで判断する（ymd 2026-12-15「直っていない」→ 時間ボタンで残業を選んでも通常の見た目だったため）:
+ * ボタン名に「定時」→通常、「残業」→残業、それ以外は一番上（いちばん早い時間）だけ通常、2つ目からは残業。
+ */
+export function categoryFor(input: { situationKey: string; hasSchedule: boolean; patternIndex: number; patternLabel?: string }): string {
+  if (input.hasSchedule) return 'schedule';
+  if (input.situationKey && input.situationKey !== 'none') return input.situationKey;
+  const label = String(input.patternLabel || '');
+  if (label.includes('定時')) return 'none';
+  if (label.includes('残業')) return 'overtime';
+  return input.patternIndex > 0 ? 'overtime' : 'none';
+}
+
 export function isConcreteStyle(id: string): id is ConcreteStyleId {
   return NOTIFY_STYLES.some((s) => s.concrete && s.id === id);
 }
