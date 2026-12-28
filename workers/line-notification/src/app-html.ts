@@ -92,9 +92,19 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
   .hide { display:none !important; }
   .legend { display:flex; gap:12px; font-size:11px; color:var(--sub); margin-top:4px; }
   .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
-  .install { border:2px solid var(--main2); }
-  .install ol { margin:6px 0 0; padding-left:1.3em; font-size:13px; line-height:1.7; }
-  .install .x { float:right; border:0; background:none; color:var(--sub); font-size:13px; white-space:nowrap; padding:0 0 4px 8px; }
+  .install { margin:0 0 10px; }
+  .instrow { display:flex; gap:6px; align-items:center; }
+  .instopen { flex:1; text-align:left; border:1px dashed var(--main2); background:#f0fdf8; color:var(--main); border-radius:12px; padding:10px 12px; font-size:14px; font-weight:700; transition:transform .12s; }
+  .instopen:active, .instx:active { transform:scale(0.97); }
+  .instx { border:0; background:none; color:var(--sub); width:40px; height:40px; font-size:16px; }
+  .install ol { margin:8px 0 0; padding:10px 12px 10px 2em; font-size:13px; line-height:1.7; background:#fff; border-radius:12px; border:1px solid var(--line); }
+  details.more summary { cursor:pointer; list-style:none; }
+  details.more summary::-webkit-details-marker { display:none; }
+  details.more summary::after { content:' ▾'; color:var(--sub); }
+  details.more[open] summary::after { content:' ▴'; }
+  .bubble.flash { animation: bubble-flash .35s ease; }
+  @keyframes bubble-flash { 0% { transform:scale(0.97); background:#d1fae5; } 100% { transform:scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .bubble.flash { animation:none; } }
   .note { font-size:12px; color:var(--sub); line-height:1.6; }
   .line-only { display:none; }
   body.line .line-only { display:block; }
@@ -119,12 +129,12 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
   </nav>
 
   <section id="tab-send">
-    <div class="card install hide" id="installCard">
-      <button class="x" id="installClose" type="button">閉じる</button>
-      <p class="label">アプリとして置くと便利です</p>
-      <p class="hint" style="margin:0">ホーム画面やデスクトップのアイコンから1回で開けて、まだ連絡していない日はアイコンに印（バッジ）が付きます。</p>
-      <button class="btn btn-main hide" id="installBtn" type="button" style="margin-top:10px">アプリとして置く</button>
-      <ol id="installHow"></ol>
+    <div class="install hide" id="installCard">
+      <div class="instrow">
+        <button class="instopen" id="installOpen" type="button">📲 ホーム画面に置く</button>
+        <button class="instx" id="installClose" type="button" aria-label="閉じる">✕</button>
+      </div>
+      <ol id="installHow" class="hide"></ol>
     </div>
     <div class="card">
       <p class="label"><span class="num">1</span>いまの状況</p>
@@ -142,7 +152,6 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
       <div class="chips" id="dinChips"></div>
     </div>
     <p class="note line-only" id="noDest">まだ送り先が決まっていません。ボットを家族の LINE グループに招待してください。</p>
-    <p class="note app-only">「LINEで送る」を押すと LINE が開きます。送り先（家族のグループなど）を選んで送信してください。2回目からは LINE が前回の送り先を上に出してくれます。</p>
   </section>
 
   <section id="tab-log" class="hide">
@@ -175,26 +184,26 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
   <section id="tab-set" class="hide">
     <div class="card">
       <p class="label">家に着く時間のボタン</p>
-      <p class="hint" style="margin:0 0 8px">左＝自分用のメモ　右＝家族に届く文</p>
+      <p class="hint" style="margin:0 0 8px">メモ ｜ 家族に届く文</p>
       <div id="setArr"></div>
       <button class="btn btn-sub" id="btnAddArr">＋ 行を足す</button>
     </div>
     <div class="card">
       <p class="label">状況のボタン（1行目）</p>
-      <p class="hint" style="margin:0 0 8px">左＝ボタン名　右＝家族に届く1行目</p>
+      <p class="hint" style="margin:0 0 8px">ボタン ｜ 家族に届く1行目</p>
       <div id="setSit"></div>
       <button class="btn btn-sub" id="btnAddSit">＋ 行を足す</button>
     </div>
     <div class="card">
       <p class="label">夕飯のボタン（3行目）</p>
-      <p class="hint" style="margin:0 0 8px">左＝ボタン名　右＝家族に届く文</p>
+      <p class="hint" style="margin:0 0 8px">ボタン ｜ 家族に届く文</p>
       <div id="setDin"></div>
       <button class="btn btn-sub" id="btnAddDin">＋ 行を足す</button>
     </div>
     <div class="card" id="remCard">
-      <p class="label">毎日のお知らせ</p>
-      <p class="hint app-only" style="margin:0 0 8px">決めた時刻に、このスマホへ「そろそろ帰る連絡を」と通知が届きます。押すとこの画面が開きます。</p>
-      <p class="hint line-only" style="margin:0 0 8px">決めた時刻に、ボットが LINE で「何時に帰る？」とボタン付きで聞いてきます。時間と夕飯のボタンを押すだけで、家族に送られます（ボタンはこの画面の項目と同じ）。いつでも LINE で「帰る」と送っても出ます。</p>
+      <p class="label">🔔 毎日のお知らせ</p>
+      <p class="hint app-only" style="margin:0 0 8px">この時刻にスマホへ通知</p>
+      <p class="hint line-only" style="margin:0 0 8px">この時刻に LINE で「何時に帰る？」（ボタン2回で家族へ）</p>
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <input type="time" id="remTime" value="17:30" style="width:130px" />
         <div class="chips" id="remDays"></div>
@@ -204,8 +213,10 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
         <button class="btn btn-sub hide" id="btnRemOff">オフ</button>
       </div>
       <p class="hint" id="remState"></p>
-      <p class="hint">時刻を過ぎてもまだ連絡していない日は、アプリのアイコンに印（バッジ）が付きます（ホーム画面・デスクトップに置いたとき）。</p>
-      <p class="hint app-only">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</p>
+      <details class="hint more"><summary>くわしく</summary>
+        時刻を過ぎてもまだ連絡していない日は、アプリのアイコンに印（バッジ）が付きます（ホーム画面・デスクトップに置いたとき）。
+        <span class="app-only">iPhone は「共有」→「ホーム画面に追加」で置いたアプリから開いたときだけ使えます（iOS 16.4 以上）。お知らせを使う場合だけ、通知の宛先と時刻・曜日をサーバーに置きます（連絡の中身や記録は送りません）。</span>
+      </details>
     </div>
     <div class="card">
       <p class="label">最後に付ける一言（なくてもOK）</p>
@@ -215,7 +226,7 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
     <p class="hint" style="text-align:center"><button class="btn btn-sub" id="btnResetSet" style="margin-top:8px">最初の状態に戻す</button></p>
     <div class="card line-only">
       <p class="label">カードの見た目（区分ごと）</p>
-      <p class="hint" style="margin:0 0 8px">家族に届くカードの色や形を、区分ごとに決めます。区分は状況ボタンの名前（残業・遅れ・飲み会・寄り道・予定あり）で決まり、「そのまま帰る」のときは時間ボタンのメモ（定時／残業）か、一番上の時間かどうかで決まります。</p>
+      <details class="hint more" style="margin:0 0 8px"><summary>区分の決まり方</summary>区分は状況ボタンの名前（残業・遅れ・飲み会・寄り道・予定あり）で決まり、「そのまま帰る」のときは時間ボタンのメモ（定時／残業）か、一番上の時間かどうかで決まります。</details>
       <div id="catList"></div>
     </div>
     <div class="card note line-only">
@@ -224,17 +235,16 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
       <a href="/logout?o=${encodeURIComponent(cfg.ownerId || '__personal__')}">この端末からログアウト</a> · <a href="${cfg.api || ''}/old">前の画面</a> · <a href="/privacy">プライバシー</a>
       <div id="dangerBox" class="${cfg.canDelete ? '' : 'hide'}" style="margin-top:10px"><button class="btn btn-danger" id="btnDeleteBot" type="button">このボットの登録を消す</button><br />鍵・設定・記録・パスキーをすべて消します。元に戻せません。</div>
     </div>
-    <div class="card app-only">
-      <p class="label">LINE のボットから自動で送りたいとき（上級・約20分）</p>
-      <p class="hint" style="margin:0">このアプリのままで十分使えます。さらに次のようにしたい人だけ、自分の LINE 公式アカウント（無料）をつなぎます。</p>
+    <details class="card app-only more">
+      <summary class="label">🤖 LINE のボットから自動で送る（上級）</summary>
       <ol class="note" style="padding-left:1.3em;margin:6px 0">
         <li>決めた時刻に、ボットが LINE で「何時に帰る？」とボタン付きで聞いてくる</li>
         <li>ボタンを2回押すだけで、ボットが家族のグループに送る（送り先を選ばなくてよい）</li>
         <li>ボットに「グラフ」と送ると、帰った時刻のグラフが返ってくる</li>
       </ol>
-      <p class="hint" style="margin:0 0 8px">手順は画面に1つずつ出ます：公式アカウントを作る → 鍵を2つ貼る → ボットに合言葉を送る → 家族グループに招待。無料プランは月200通までです（グループに送ると人数分を数えます）。</p>
-      <a class="btn btn-sub" href="/start" style="display:block;text-align:center;text-decoration:none">LINE のボットでつかう手順を見る</a>
-    </div>
+      <p class="hint" style="margin:0 0 8px">約20分。無料プランは月200通まで（グループに送ると人数分を数えます）。</p>
+      <a class="btn btn-sub" href="/start" style="display:block;text-align:center;text-decoration:none">手順を見る</a>
+    </details>
     <div class="card note app-only">
       <b>このアプリについて</b><br />
       登録・ログインはいりません。設定と記録はこのスマホのブラウザの中だけに保存され、作者を含めて誰にも送られません（「毎日のお知らせ」をオンにしたときだけ、通知の宛先と時刻をサーバーに置きます）。ネットがなくても開けます（送るときは LINE を使います）。<br />
@@ -357,6 +367,7 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
     var s = settings.situations[state.sit];
     $('planBox').classList.toggle('hide', !(s && s.plan));
     $('preview').textContent = messageText();
+    var pv = $('preview'); pv.classList.remove('flash'); void pv.offsetWidth; pv.classList.add('flash');
     if (LINE) updateCardNote();
   }
   $('planText').addEventListener('input', function () { $('preview').textContent = messageText(); });
@@ -791,14 +802,14 @@ export function buildAppHtml(cfg: AppPageConfig = { mode: 'app' }): string {
     $('installHow').innerHTML = how.map(function (t) { return '<li>' + t + '</li>'; }).join('');
     $('installCard').classList.remove('hide');
     var deferred = null;
-    window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault(); deferred = e;
-      $('installBtn').classList.remove('hide'); $('installHow').classList.add('hide');
-    });
-    $('installBtn').onclick = function () {
-      if (!deferred) return;
-      deferred.prompt();
-      deferred.userChoice.then(function (r) { if (r && r.outcome === 'accepted') $('installCard').classList.add('hide'); deferred = null; });
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });
+    $('installOpen').onclick = function () {
+      if (deferred) {
+        deferred.prompt();
+        deferred.userChoice.then(function (r) { if (r && r.outcome === 'accepted') $('installCard').classList.add('hide'); deferred = null; });
+        return;
+      }
+      $('installHow').classList.toggle('hide');
     };
     window.addEventListener('appinstalled', function () { $('installCard').classList.add('hide'); });
     $('installClose').onclick = function () {
